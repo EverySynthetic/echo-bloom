@@ -71,6 +71,7 @@ product_line_refuse_kinlife "{self.data}"
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_guard_allows_missing_marker(self):
+        """No marker and no house fingerprint → fresh/customer tree, allow."""
         (self.data / "PRODUCT_LINE").unlink()
         script = f'''
 set -e
@@ -79,6 +80,63 @@ product_line_refuse_kinlife "{self.data}"
 '''
         r = _run(["bash", "-c", script])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_guard_refuses_missing_marker_with_fingerprint(self):
+        """Marker gone/missing but kin_memory defines get_ambush → refuse."""
+        (self.data / "PRODUCT_LINE").unlink()
+        (self.scripts / "kin_memory.py").write_text(
+            "# house stub\ndef get_ambush(kin_name, db_path=None, now=None):\n    return None\n",
+            encoding="utf-8",
+        )
+        script = f'''
+set -e
+. "{GUARD}"
+product_line_refuse_kinlife "{self.data}"
+'''
+        r = _run(["bash", "-c", script])
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("KinLife", r.stderr)
+        self.assertIn("get_ambush", r.stderr)
+        self.assertEqual(self.canary.read_bytes(), self.canary_bytes)
+
+    def test_mutation_fingerprint_remove_allows(self):
+        """Mutation: strip get_ambush from kin_memory → allow; put it back → refuse."""
+        (self.data / "PRODUCT_LINE").unlink()
+        km = self.scripts / "kin_memory.py"
+        km.write_text(
+            "# house stub\ndef get_ambush(kin_name, db_path=None, now=None):\n    return None\n",
+            encoding="utf-8",
+        )
+        script = f'''
+set -e
+. "{GUARD}"
+product_line_refuse_kinlife "{self.data}"
+'''
+        r = _run(["bash", "-c", script])
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+        # Mutation: rename the def so the fingerprint no longer matches.
+        km.write_text(
+            "# customer-shaped stub\ndef get_memory(kin_name):\n    return None\n",
+            encoding="utf-8",
+        )
+        script_ok = f'''
+set -e
+. "{GUARD}"
+product_line_refuse_kinlife "{self.data}"
+echo ALLOWED
+'''
+        r2 = _run(["bash", "-c", script_ok])
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("ALLOWED", r2.stdout)
+
+        # Restore fingerprint — must refuse again.
+        km.write_text(
+            "# house stub\ndef get_ambush(kin_name, db_path=None, now=None):\n    return None\n",
+            encoding="utf-8",
+        )
+        r3 = _run(["bash", "-c", script])
+        self.assertEqual(r3.returncode, 1, r3.stdout + r3.stderr)
 
     def test_uninstall_refuses_kinlife(self):
         script = f'''

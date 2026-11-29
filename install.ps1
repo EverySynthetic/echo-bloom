@@ -46,6 +46,15 @@ if ($_pl -and (Test-Path -LiteralPath $_pl)) {
         }
         return ''
     }
+    function Test-HouseFingerprint {
+        param([string]$DataDir)
+        if (-not $DataDir) { return $false }
+        $km = Join-Path $DataDir 'scripts\kin_memory.py'
+        if (-not (Test-Path -LiteralPath $km)) { return $false }
+        $text = Get-Content -LiteralPath $km -Raw -ErrorAction SilentlyContinue
+        if (-not $text) { return $false }
+        return [bool]($text -match 'def get_ambush')
+    }
     function Assert-NotKinLifeInstall {
         param([string]$DataDir)
         if ((Get-ProductLine -DataDir $DataDir) -eq 'kinlife') {
@@ -55,13 +64,28 @@ if ($_pl -and (Test-Path -LiteralPath $_pl)) {
             Write-Host ''
             exit 1
         }
+        if (Test-HouseFingerprint -DataDir $DataDir) {
+            Write-Host ''
+            Write-Host "  This is a KinLife install. Echo Bloom's installer will not touch it." -ForegroundColor Red
+            Write-Host "  (house fingerprint: scripts/kin_memory.py defines get_ambush in $DataDir)" -ForegroundColor DarkGray
+            Write-Host ''
+            exit 1
+        }
     }
     function Assert-NotKinLifeUninstall {
         param([string]$DataDir)
-        if ((Get-ProductLine -DataDir $DataDir) -eq 'kinlife' -and $env:KINLIFE_UNINSTALL -ne '1') {
+        if ($env:KINLIFE_UNINSTALL -eq '1') { return }
+        if ((Get-ProductLine -DataDir $DataDir) -eq 'kinlife') {
             Write-Host ''
             Write-Host "  This is a KinLife install. Echo Bloom's uninstaller will not touch it." -ForegroundColor Red
             Write-Host "  (PRODUCT_LINE=kinlife in $DataDir)" -ForegroundColor DarkGray
+            Write-Host ''
+            exit 1
+        }
+        if (Test-HouseFingerprint -DataDir $DataDir) {
+            Write-Host ''
+            Write-Host "  This is a KinLife install. Echo Bloom's uninstaller will not touch it." -ForegroundColor Red
+            Write-Host "  (house fingerprint: scripts/kin_memory.py defines get_ambush in $DataDir)" -ForegroundColor DarkGray
             Write-Host ''
             exit 1
         }

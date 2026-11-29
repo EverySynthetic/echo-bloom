@@ -41,12 +41,25 @@ else
     [ -f "$f" ] || { printf '\n'; return 0; }
     grep -v '^[[:space:]]*#' "$f" 2>/dev/null | head -1 | tr -d '\r' | tr '[:upper:]' '[:lower:]' | awk '{print $1}'
   }
+  product_line_has_house_fingerprint() {
+    local km="${1:-}/scripts/kin_memory.py"
+    [ -f "$km" ] || return 1
+    grep -q 'def get_ambush' "$km" 2>/dev/null
+  }
   product_line_refuse_uninstall() {
+    if [ "${KINLIFE_UNINSTALL:-}" = "1" ]; then return 0; fi
     local line; line=$(product_line_read "${1:-}")
-    if [ "$line" = "kinlife" ] && [ "${KINLIFE_UNINSTALL:-}" != "1" ]; then
+    if [ "$line" = "kinlife" ]; then
       echo "" >&2
       echo "  This is a KinLife install. Echo Bloom's uninstaller will not touch it." >&2
       echo "  (PRODUCT_LINE=kinlife in $1)" >&2
+      echo "" >&2
+      return 1
+    fi
+    if product_line_has_house_fingerprint "${1:-}"; then
+      echo "" >&2
+      echo "  This is a KinLife install. Echo Bloom's uninstaller will not touch it." >&2
+      echo "  (house fingerprint: scripts/kin_memory.py defines get_ambush in $1)" >&2
       echo "" >&2
       return 1
     fi
