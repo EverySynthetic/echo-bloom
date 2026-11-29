@@ -86,6 +86,34 @@ info() { echo -e "${CYAN}→${NC} $*"; }
 warn() { echo -e "${AMBER}!${NC} $*"; }
 die()  { echo -e "${RED}✗${NC} $*" >&2; exit 1; }
 
+# Product-line guard: refuse to touch a KinLife install (11-03 trap).
+_pl_guard="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)/product_line_guard.sh"
+if [ -f "$_pl_guard" ]; then
+    # shellcheck disable=SC1090
+    . "$_pl_guard"
+else
+    echo_bloom_data_dir() { printf '%s\n' "${ECHO_BLOOM_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/echo_bloom}"; }
+    product_line_read() {
+        local f="${1:-}/PRODUCT_LINE"
+        [ -f "$f" ] || { printf '\n'; return 0; }
+        grep -v '^[[:space:]]*#' "$f" 2>/dev/null | head -1 | tr -d '\r' | tr '[:upper:]' '[:lower:]' | awk '{print $1}'
+    }
+    product_line_refuse_kinlife() {
+        local line; line=$(product_line_read "${1:-}")
+        if [ "$line" = "kinlife" ]; then
+            echo "" >&2
+            echo "  This is a KinLife install. Echo Bloom's installer will not touch it." >&2
+            echo "  (PRODUCT_LINE=kinlife in $1)" >&2
+            echo "" >&2
+            return 1
+        fi
+        return 0
+    }
+    product_line_write() {
+        mkdir -p "$1" && printf '%s\n' "$2" > "$1/PRODUCT_LINE"
+    }
+fi
+
 banner() {
 cat << 'EOF'
 
@@ -2050,6 +2078,10 @@ fi
 
 banner
 
+# Refuse a KinLife data tree before any download, sudo, or script copy.
+DATA_DIR="$(echo_bloom_data_dir)"
+product_line_refuse_kinlife "$DATA_DIR" || exit 1
+
 # ── Before anything asks for a password: say what for ─────────────────────────
 # The 2026-09-24 install rehearsal: a stranger got a sudo prompt with nothing
 # on the page or in the terminal saying why. This is every sudo in this file
@@ -2206,6 +2238,7 @@ cd "$APP_DIR"
 install_deps
 install_voice
 deploy_scripts
+product_line_write "$(echo_bloom_data_dir)" echo
 pull_vendor_kin_diary
 
 # Step 4 — Meet your Kin (deps are installed, so requests is available)

@@ -54,6 +54,58 @@ $STARTUP_LNK    = "$([Environment]::GetFolderPath('Startup'))\Echo Bloom Server.
 $UNINSTALL_KEY  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoBloom'
 $TASK_NAME      = 'EchoBloom'
 
+
+# Product-line guard (KinLife refuse). Prefer shared file beside this script.
+$_pl = $null
+if ($PSScriptRoot) { $_pl = Join-Path $PSScriptRoot 'product_line_guard.ps1' }
+if ($_pl -and (Test-Path -LiteralPath $_pl)) {
+    . $_pl
+} else {
+    function Get-EchoBloomDataDir {
+        if ($env:ECHO_BLOOM_DATA_DIR -and $env:ECHO_BLOOM_DATA_DIR.Trim()) { return $env:ECHO_BLOOM_DATA_DIR.Trim() }
+        return (Join-Path $env:USERPROFILE '.local\share\echo_bloom')
+    }
+    function Get-ProductLine {
+        param([string]$DataDir)
+        if (-not $DataDir) { return '' }
+        $f = Join-Path $DataDir 'PRODUCT_LINE'
+        if (-not (Test-Path -LiteralPath $f)) { return '' }
+        foreach ($line in (Get-Content -LiteralPath $f -ErrorAction SilentlyContinue)) {
+            $t = ([string]$line).Trim()
+            if (-not $t -or $t.StartsWith('#')) { continue }
+            return (($t -split '\s+')[0].ToLowerInvariant())
+        }
+        return ''
+    }
+    function Assert-NotKinLifeInstall {
+        param([string]$DataDir)
+        if ((Get-ProductLine -DataDir $DataDir) -eq 'kinlife') {
+            Write-Host ''
+            Write-Host "  This is a KinLife install. Echo Bloom's installer will not touch it." -ForegroundColor Red
+            Write-Host "  (PRODUCT_LINE=kinlife in $DataDir)" -ForegroundColor DarkGray
+            Write-Host ''
+            exit 1
+        }
+    }
+    function Assert-NotKinLifeUninstall {
+        param([string]$DataDir)
+        if ((Get-ProductLine -DataDir $DataDir) -eq 'kinlife' -and $env:KINLIFE_UNINSTALL -ne '1') {
+            Write-Host ''
+            Write-Host "  This is a KinLife install. Echo Bloom's uninstaller will not touch it." -ForegroundColor Red
+            Write-Host "  (PRODUCT_LINE=kinlife in $DataDir)" -ForegroundColor DarkGray
+            Write-Host ''
+            exit 1
+        }
+    }
+    function Write-ProductLine {
+        param([string]$DataDir, [string]$Line)
+        if (-not $DataDir -or -not $Line) { return }
+        if (-not (Test-Path -LiteralPath $DataDir)) { New-Item -ItemType Directory -Path $DataDir -Force | Out-Null }
+        Set-Content -LiteralPath (Join-Path $DataDir 'PRODUCT_LINE') -Value $Line -Encoding ascii
+    }
+}
+
+
 function Say  { param($m, $c = 'Gray')  Write-Host "  $m" -ForegroundColor $c }
 function Good { param($m) Say "[ok]   $m" 'Green' }
 function Warn { param($m) Say "[warn] $m" 'Yellow' }
@@ -97,6 +149,7 @@ function Uninstall-EchoBloom {
     Write-Host "  ECHO BLOOM - uninstall" -ForegroundColor Cyan
     Write-Host "  everysynthetic.org" -ForegroundColor DarkGray
     Write-Host ""
+    Assert-NotKinLifeUninstall -DataDir $DATA_DIR
 
     if ($script:All) {
         Write-Host "  -All is set. This will DELETE your Kin memories and thoughts." -ForegroundColor Red

@@ -30,6 +30,32 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/kin_app"
 SCRIPTS_DIR="$DATA_DIR/scripts"
 SERVICE="echo_bloom"
 
+# Product-line guard: do not uninstall a KinLife tree via Echo's uninstaller.
+_pl_guard="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)/product_line_guard.sh"
+if [ -f "$_pl_guard" ]; then
+  # shellcheck disable=SC1090
+  . "$_pl_guard"
+else
+  product_line_read() {
+    local f="${1:-}/PRODUCT_LINE"
+    [ -f "$f" ] || { printf '\n'; return 0; }
+    grep -v '^[[:space:]]*#' "$f" 2>/dev/null | head -1 | tr -d '\r' | tr '[:upper:]' '[:lower:]' | awk '{print $1}'
+  }
+  product_line_refuse_uninstall() {
+    local line; line=$(product_line_read "${1:-}")
+    if [ "$line" = "kinlife" ] && [ "${KINLIFE_UNINSTALL:-}" != "1" ]; then
+      echo "" >&2
+      echo "  This is a KinLife install. Echo Bloom's uninstaller will not touch it." >&2
+      echo "  (PRODUCT_LINE=kinlife in $1)" >&2
+      echo "" >&2
+      return 1
+    fi
+    return 0
+  }
+fi
+product_line_refuse_uninstall "$DATA_DIR" || exit 1
+
+
 echo
 echo "  ECHO BLOOM — uninstall"
 echo "  everysynthetic.org"

@@ -32,6 +32,18 @@ CHECK_ONLY=0
 [ -d "$APP_DIR/.git" ] || die "no git repo at $APP_DIR (set ECHO_BLOOM_DIR)"
 cd "$APP_DIR" || die "cannot enter $APP_DIR"
 
+# Product-line guard (KinLife must not be overwritten by Echo deploy).
+_pl_guard="$APP_DIR/product_line_guard.sh"
+if [ -f "$_pl_guard" ]; then
+  # shellcheck disable=SC1090
+  . "$_pl_guard"
+else
+  die "product_line_guard.sh missing from $APP_DIR — refusing to deploy"
+fi
+DATA_DIR="$(dirname "$SCRIPTS_DIR")"
+product_line_refuse_kinlife "$DATA_DIR" || exit 1
+
+
 step "Repo"
 git fetch origin --quiet 2>/dev/null
 LOCAL=$(git rev-parse --short HEAD 2>/dev/null)
@@ -159,6 +171,7 @@ for shared in kin_presence.py license.py; do
 done
 rm -rf "$SCRIPTS_DIR/__pycache__"
 ok "$(ls -1 "$SCRIPTS_DIR"/*.py 2>/dev/null | wc -l) script(s) deployed, bytecode cache cleared"
+product_line_write "$DATA_DIR" echo
 
 # "N script(s) deployed" is a statement about a copy, not about whether any of
 # it can run -- which is how a roundtable that could not import got reported as
