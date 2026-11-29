@@ -85,7 +85,18 @@ $r = Install-EbVoice -Python 'python' -VoiceDir $VoiceDir -Say {{ param($m) [voi
         self.assertLess(order.index("winget"), order.index("dl"))
         wg = [c for c in calls if c["Exe"] == "winget"][0]
         self.assertIn("Microsoft.VCRedist.2015+.x64", wg["Args"])
-        self.assertTrue(any("permission" in m.lower() for m in out["Said"]), "the user must be told Windows will ask")
+        self.assertTrue(any("choose Yes" in m for m in out["Said"]), "the user must be told Windows will ask")
+
+    def test_status_lines_fit_the_one_line_label(self):
+        # Found in the VM 2026-11-29: a 90-character status line was cut off mid-sentence
+        # ("...Windows will ask") in the wizard's one-line, ~55-character status label.
+        behave = ("if ($A -like '*import onnxruntime*') { if ($script:Loads -ge 1) { [pscustomobject]@{Exit=0;Output=''} } "
+                  "else { $script:Loads++; [pscustomobject]@{Exit=1;Output='x'} } } "
+                  "elseif ($Exe -eq 'winget') { [pscustomobject]@{Exit=0;Output='ok'} } ") + self.CERT_OK + self.DL_OK + self.ELSE
+        out, _ = self.run_ps(behave, pre="$script:Loads = 0")
+        self.assertTrue(out["Said"], "nothing was said")
+        for m in (out["Said"] if isinstance(out["Said"], list) else [out["Said"]]):
+            self.assertLessEqual(len(m), 55, m)
 
     def test_runtime_that_cannot_be_installed_warns_and_does_not_try_the_download(self):
         behave = ("if ($A -like '*import onnxruntime*') { [pscustomobject]@{Exit=1;Output='DLL load failed'} } "

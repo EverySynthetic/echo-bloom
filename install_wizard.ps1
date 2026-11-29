@@ -839,7 +839,7 @@ function Start-InstallWorker {
             $imp = Invoke-EbNative $Python @('-c', 'import onnxruntime')
             if ($imp.Exit -ne 0) {
                 [void]$log.Add("voice: onnxruntime import failed (exit $($imp.Exit)): $(([string]$imp.Output).Trim())")
-                & $Say 'Voice needs a small Microsoft component. Windows will ask permission once - choose Yes.'
+                & $Say 'Voice needs a Microsoft component: choose Yes.'
                 $wg = Invoke-EbNative 'winget' @('install', '--id', 'Microsoft.VCRedist.2015+.x64', '-e', '--silent',
                                                   '--accept-package-agreements', '--accept-source-agreements')
                 [void]$log.Add("voice: winget VCRedist exit=$($wg.Exit)")
