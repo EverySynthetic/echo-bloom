@@ -262,10 +262,15 @@ foreach ($item in $pg2_items) {
     $itm.BackColor = [System.Drawing.Color]::Transparent
     $pg2.Controls.Add($itm)
 
-    $yRow += 26
+    $yRow += 24
 }
 
-$pg2.Controls.Add((New-Lbl 'Nothing is installed system-wide. No admin rights required.' 40 292 480 22 $C_DIM $F_SM))
+# Truthful about the permission boxes (clean Win11 test, 2026-11-29): Python's
+# installer raises a Windows permission box, the voice step may raise one for a
+# Microsoft component, and Windows Firewall asks about Python when the app first
+# listens. The old line claimed nothing needed permission, which was not so. Row
+# spacing below is 24, not 26, so the last list row no longer runs into this text.
+$pg2.Controls.Add((New-Lbl 'Windows may ask your permission once or twice while this installs - choose Yes. If a Firewall box asks about Python, Cancel is fine.' 40 292 480 52 $C_DIM $F_SM))
 
 $pg2_back = New-Btn '←  BACK' 254 355 116 36 $C_BORDER $C_DIM
 $pg2_back.Add_Click({ Show-Page 1 })
@@ -891,7 +896,7 @@ function Start-InstallWorker {
             $python = Get-Python
 
             if (-not $python) {
-                Set-StepStatus 0 'running' 'Installing Python 3.11 via winget...'
+                Set-StepStatus 0 'running' 'Installing Python 3.11... if Windows asks, choose Yes.'
                 try {
                     & winget install --id Python.Python.3.11 --silent `
                         --accept-source-agreements --accept-package-agreements 2>&1 | Out-Null
