@@ -762,6 +762,25 @@ function Start-InstallWorker {
                         [System.Environment]::GetEnvironmentVariable('PATH', 'User')
         }
 
+        # >>> EB-TESTABLE: launcher outcome (tests/test_wizard_launcher_outcome.py runs this block under pwsh)
+        # What step 5 reports. A standard account cannot register the scheduled
+        # task ("Access is denied"); the wizard then falls back to a Startup-folder
+        # shortcut and starts the server for this session. That is a working
+        # install, so it is a pass with a plain note, not the red X it used to
+        # get (clean Win11 test, 2026-11-29: working install, "1 step did not
+        # complete"). The X is for the case where neither launcher exists.
+        function Get-EbLauncherOutcome {
+            param([bool]$TaskRegistered, [bool]$StartupShortcutOk)
+            if ($TaskRegistered) {
+                return @{ State = 'done'; Detail = 'Scheduled task registered. Shortcuts created.' }
+            }
+            if ($StartupShortcutOk) {
+                return @{ State = 'done'; Detail = 'Starts when you sign in (Windows kept the scheduled task for admins, so a Startup shortcut does the same job). Shortcuts created.' }
+            }
+            return @{ State = 'warn'; Detail = 'Echo Bloom will not start by itself when you sign in on this account. Open it from the Start Menu.' }
+        }
+        # <<< EB-TESTABLE: launcher outcome
+
         function Get-Python {
             foreach ($cmd in @('python', 'python3', 'py')) {
                 try {
@@ -1151,6 +1170,7 @@ function Start-InstallWorker {
                     Write-WizLog "Register-ScheduledTask threw: $($_.Exception.Message)"
                 }
                 $taskRegistered = [bool](Get-ScheduledTask -TaskName 'EchoBloom' -ErrorAction SilentlyContinue)
+                $startupOk = $false
 
                 if ($taskRegistered) {
                     Start-ScheduledTask -TaskName 'EchoBloom' -ErrorAction SilentlyContinue
@@ -1165,6 +1185,7 @@ function Start-InstallWorker {
                         $startupLnk.WorkingDirectory = $appDir
                         $startupLnk.Description      = 'Echo Bloom - starts the local server at logon'
                         $startupLnk.Save()
+                        $startupOk = $true
                     } catch {
                         Write-WizLog "Startup-folder fallback failed: $($_.Exception.Message)"
                     }
@@ -1248,11 +1269,8 @@ function Start-InstallWorker {
                     Write-WizLog "uninstall shortcut/registration failed: $($_.Exception.Message)"
                 }
 
-                if ($taskRegistered) {
-                    Set-StepStatus 5 'done' 'Scheduled task registered. Shortcuts created.'
-                } else {
-                    Set-StepStatus 5 'warn' 'Scheduled task was blocked on this account - using a Startup-folder launch instead. Shortcuts created.'
-                }
+                $launcher = Get-EbLauncherOutcome -TaskRegistered $taskRegistered -StartupShortcutOk $startupOk
+                Set-StepStatus 5 $launcher.State $launcher.Detail
             } catch {
                 Set-StepStatus 5 'warn' "Setup: $($_.Exception.Message)"
                 Write-WizLog "step 5 warning: $($_.Exception.Message)"
