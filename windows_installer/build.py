@@ -192,7 +192,7 @@ def verify_wizard_contract(wizard_text: str) -> None:
     """Ensure install_wizard.ps1 preserves its transparency screen & uninstall entry."""
     required_snippets = [
         "WHAT THIS INSTALLS",
-        "Nothing is installed system-wide. No admin rights required.",
+        "Windows may ask your permission once or twice while this installs",
         r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoBloom",
         "uninstall.ps1",
     ]
@@ -200,6 +200,18 @@ def verify_wizard_contract(wizard_text: str) -> None:
         if snippet not in wizard_text:
             raise ValueError(
                 f"install_wizard.ps1 is missing required contract snippet: {snippet!r}"
+            )
+    # The wizard must not promise what Windows will not do. Python's installer,
+    # the voice's Microsoft runtime and Windows Firewall each raise a permission
+    # box; a clean Win11 standard-account test (2026-11-29) saw all three.
+    forbidden_snippets = [
+        "No admin rights required",
+        "Nothing is installed system-wide",
+    ]
+    for snippet in forbidden_snippets:
+        if snippet in wizard_text:
+            raise ValueError(
+                f"install_wizard.ps1 makes a claim the install does not keep: {snippet!r}"
             )
 
 

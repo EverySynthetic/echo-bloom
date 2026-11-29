@@ -28,8 +28,18 @@ class TestWindowsInstaller(unittest.TestCase):
         self.assertGreater(staged.count(b"\x94"), 3000)
         decoded = staged[len(build.UTF8_BOM) :].decode("utf-8")
         self.assertIn("WHAT THIS INSTALLS", decoded)
-        self.assertIn("Nothing is installed system-wide. No admin rights required.", decoded)
+        self.assertIn("Windows may ask your permission once or twice while this installs", decoded)
+        self.assertNotIn("No admin rights required", decoded)
         self.assertIn("\r\n", decoded)
+
+    def test_02b_contract_refuses_a_wizard_that_claims_no_admin_rights_are_needed(self) -> None:
+        real = (build.REPO_ROOT / "install_wizard.ps1").read_text(encoding="utf-8")
+        build.verify_wizard_contract(real)  # the real wizard passes
+        for lie in ("No admin rights required", "Nothing is installed system-wide"):
+            with self.assertRaises(ValueError, msg=lie):
+                build.verify_wizard_contract(real + "\n# " + lie + "\n")
+        with self.assertRaises(ValueError):  # and the honest permission line is required
+            build.verify_wizard_contract(real.replace("Windows may ask your permission once or twice while this installs", "x"))
 
     def test_03_generated_ico_is_valid_and_leaves_repo_png_untouched(self) -> None:
         ico_path = build.BUILD_DIR / "echo_bloom.ico"
