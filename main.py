@@ -380,6 +380,25 @@ start "" powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePoi
 # ever fired for "powershell itself is missing," which no Windows is.
 
 
+@app.get("/EchoBloomSetup.exe", include_in_schema=False)
+async def serve_windows_setup_exe():
+    """The code-signed Windows installer (signed by Donald Mellinger via Azure Artifact Signing).
+
+    The file is not in git: it is built from windows_installer/ and signed in Microsoft's cloud, then
+    placed in downloads/ on the host. Absent -> 404, never a stand-in. It embeds the wizard as it was
+    at build time, so every wizard change needs a rebuild and a re-sign.
+    """
+    exe = BASE_DIR / "downloads" / "EchoBloomSetup.exe"
+    if not exe.is_file():
+        raise HTTPException(404, "Installer not found")
+    return FileResponse(
+        exe,
+        media_type="application/vnd.microsoft.portable-executable",
+        filename="EchoBloomSetup.exe",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
 @app.get("/EchoBloom-Install.bat", include_in_schema=False)
 async def serve_windows_launcher():
     """One-click Windows install: download, double-click, done.

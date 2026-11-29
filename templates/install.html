@@ -168,39 +168,21 @@
       <div class="install-card">
         <div class="install-card-os">Windows</div>
         <div class="install-card-detail">Windows 10 / 11 — no admin required</div>
-        <a class="install-btn install-btn-primary" href="/EchoBloom-Install.bat" download>
+        <a class="install-btn install-btn-primary" href="/EchoBloomSetup.exe" download>
           DOWNLOAD INSTALLER
         </a>
         <div class="install-card-note install-card-note-tight">
           Download it, then double-click. A step-by-step window walks you
           through everything — nothing to type.
         </div>
-
-        <div class="install-warn">
-          <div class="install-warn-title">If Windows blocks it</div>
-          Echo Bloom isn’t code-signed yet — a certificate costs more than this
-          project currently makes. Two ways past it, and the second one needs
-          nothing turned off:
-          <ol class="install-warn-list">
-            <li>
-              <strong>SmartScreen</strong> — “Windows protected your PC” →
-              <em>More info</em> → <em>Run anyway</em>.
-            </li>
-            <li>
-              <strong>Smart App Control</strong> (some Windows 11 machines) will
-              block the file outright with no “run anyway”. Rather than turn it
-              off, <strong>use the command below instead</strong> — a command you
-              type isn’t a downloaded file, so Smart App Control doesn’t apply
-              to it. Same installer, same result.
-            </li>
-          </ol>
-          <span class="install-card-dim">Turning Smart App Control off does work,
-          but on Windows 11 it can’t be switched back on without reinstalling —
-          so try the command first.</span>
+        <div class="install-card-note install-card-note-tight install-card-dim">
+          Signed by Donald Mellinger, the founder — that is the publisher name
+          Windows shows. If it shows a different name, don’t run it.
+          If your PC still blocks the file, the command below does the same thing.
         </div>
 
         <div class="install-alt-open">
-          <div class="install-alt-label">Command (works with Smart App Control on)</div>
+          <div class="install-alt-label">Or run it as a command</div>
           <button class="install-btn install-btn-alt" onclick="copyCmd('win-cmd', this)">
             COPY INSTALL COMMAND
           </button>
