@@ -781,6 +781,92 @@ function Start-InstallWorker {
         }
         # <<< EB-TESTABLE: launcher outcome
 
+        # >>> EB-TESTABLE: voice setup (tests/test_wizard_voice_setup.py runs this block under pwsh with a stub runner)
+        # Clean Win11 test, 2026-11-29: the voice download exited 1 and step 4
+        # still showed a green tick, so the Kin installed mute and nobody was
+        # told. Two separate causes, both reproduced and fixed by hand in the VM:
+        #   1. piper (and faster-whisper) import onnxruntime, which needs the
+        #      Microsoft Visual C++ runtime. A clean Windows does not have it.
+        #      "DLL load failed ... module could not be found".
+        #   2. After that, piper.download_voices failed with CERTIFICATE_VERIFY_FAILED
+        #      (Python's urllib on a clean Windows trust store; pip is fine because
+        #      it bundles certifi). Pointing SSL_CERT_FILE at certifi's bundle for
+        #      that one call fixed it.
+        # Anything native goes through Invoke-EbNative so a test can stand in for it.
+        function Invoke-EbNative {
+            param([string]$Exe, [string[]]$ArgList = @(), [hashtable]$EnvVars = @{})
+            if ($script:EbRun) { return (& $script:EbRun $Exe $ArgList $EnvVars) }
+            $saved = @{}
+            foreach ($k in $EnvVars.Keys) {
+                $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+                [Environment]::SetEnvironmentVariable($k, $EnvVars[$k], 'Process')
+            }
+            $eap = $ErrorActionPreference
+            try {
+                # Windows PowerShell 5.1 turns a native command's stderr into a
+                # terminating error under 'Stop'; the exit code is what we want.
+                $ErrorActionPreference = 'Continue'
+                $out = & $Exe @ArgList 2>&1
+                return [pscustomobject]@{ Exit = $LASTEXITCODE; Output = ($out | Out-String) }
+            } catch {
+                return [pscustomobject]@{ Exit = 1; Output = $_.Exception.Message }
+            } finally {
+                $ErrorActionPreference = $eap
+                foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
+            }
+        }
+
+        function Test-EbVoiceFile {
+            param([string]$VoiceDir)
+            [bool](Get-ChildItem -Path $VoiceDir -Filter *.onnx -ErrorAction SilentlyContinue)
+        }
+
+        function Install-EbVoice {
+            param([string]$Python, [string]$VoiceDir, [scriptblock]$Say = { param($m) })
+            $log = New-Object System.Collections.ArrayList
+            $textOnly = 'Your Kin will answer in text only until a voice is installed.'
+            if (-not (Test-Path $VoiceDir)) { New-Item -ItemType Directory -Path $VoiceDir -Force | Out-Null }
+            if (Test-EbVoiceFile $VoiceDir) {
+                return [pscustomobject]@{ State = 'done'; Detail = 'Voice already installed.'; Log = @('voice: already present') }
+            }
+
+            # 1. Can the voice engine load at all?
+            $imp = Invoke-EbNative $Python @('-c', 'import onnxruntime')
+            if ($imp.Exit -ne 0) {
+                [void]$log.Add("voice: onnxruntime import failed (exit $($imp.Exit)): $(([string]$imp.Output).Trim())")
+                & $Say 'Voice needs a small Microsoft component. Windows will ask permission once - choose Yes.'
+                $wg = Invoke-EbNative 'winget' @('install', '--id', 'Microsoft.VCRedist.2015+.x64', '-e', '--silent',
+                                                  '--accept-package-agreements', '--accept-source-agreements')
+                [void]$log.Add("voice: winget VCRedist exit=$($wg.Exit)")
+                # winget's exit code is not trusted either way (already-installed
+                # and declined both come back non-zero); ask the engine again.
+                $imp = Invoke-EbNative $Python @('-c', 'import onnxruntime')
+                if ($imp.Exit -ne 0) {
+                    [void]$log.Add('voice: onnxruntime still does not load after the VC++ runtime step')
+                    return [pscustomobject]@{ State = 'warn'; Log = $log
+                        Detail = "Voice could not be set up: Windows is missing the Microsoft Visual C++ runtime. $textOnly To add it, install it from https://aka.ms/vs/17/release/vc_redist.x64.exe and run this installer again." }
+                }
+            }
+
+            # 2. Download the voice, with a certificate bundle Python can trust.
+            $envVars = @{}
+            $cert = Invoke-EbNative $Python @('-c', 'import certifi; print(certifi.where())')
+            $bundle = ([string]$cert.Output -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
+            if ($cert.Exit -eq 0 -and $bundle) { $envVars['SSL_CERT_FILE'] = $bundle.Trim() }
+            else { [void]$log.Add('voice: certifi bundle not found; downloading with the system certificates') }
+
+            & $Say 'Downloading a voice (about 60MB)...'
+            $dl = Invoke-EbNative $Python @('-m', 'piper.download_voices', 'en_US-lessac-medium', '--data-dir', $VoiceDir) $envVars
+            [void]$log.Add("voice: download exit=$($dl.Exit)")
+            if ($dl.Exit -ne 0 -or -not (Test-EbVoiceFile $VoiceDir)) {
+                [void]$log.Add("voice: download output: $(([string]$dl.Output).Trim())")
+                return [pscustomobject]@{ State = 'warn'; Log = $log
+                    Detail = "The voice download did not finish. $textOnly Run this installer again when you are online." }
+            }
+            return [pscustomobject]@{ State = 'done'; Detail = 'Voice installed.'; Log = $log }
+        }
+        # <<< EB-TESTABLE: voice setup
+
         function Get-Python {
             foreach ($cmd in @('python', 'python3', 'py')) {
                 try {
@@ -1054,19 +1140,18 @@ function Start-InstallWorker {
                 }
             }
 
-            # A voice model, or piper is installed and mute.
+            # A voice model, or piper is installed and mute. A failure here is
+            # reported (Install-EbVoice), not swallowed: the tick used to stay
+            # green while the Kin could not speak.
+            $voiceWarn = $null
             try {
-                $voiceDir = "$env:USERPROFILE\piper"
-                if (-not (Test-Path $voiceDir)) {
-                    New-Item -ItemType Directory -Path $voiceDir -Force | Out-Null
-                }
-                if (-not (Get-ChildItem -Path $voiceDir -Filter *.onnx -ErrorAction SilentlyContinue)) {
-                    Set-StepStatus 4 'running' 'Downloading a voice (about 60MB)...'
-                    & $python -m piper.download_voices en_US-lessac-medium --data-dir $voiceDir 2>&1 | Out-Null
-                    Write-WizLog "voice download exit=$LASTEXITCODE"
-                }
+                $voice = Install-EbVoice -Python $python -VoiceDir "$env:USERPROFILE\piper" `
+                            -Say { param($m) Set-StepStatus 4 'running' $m }
+                foreach ($l in $voice.Log) { Write-WizLog $l }
+                if ($voice.State -ne 'done') { $voiceWarn = $voice.Detail }
             } catch {
-                Write-WizLog "voice download failed: $($_.Exception.Message)"
+                Write-WizLog "voice setup failed: $($_.Exception.Message)"
+                $voiceWarn = 'The voice could not be set up. Your Kin will answer in text only until a voice is installed.'
             }
 
             $scriptsDst = "$env:USERPROFILE\.local\share\echo_bloom\scripts"
@@ -1083,10 +1168,14 @@ function Start-InstallWorker {
             }
 
             if ($failed.Count -gt 0) {
-                Set-StepStatus 4 'warn' "Finished (failed: $($failed -join ', '))"
+                $detail = "Finished (failed: $($failed -join ', '))"
+                if ($voiceWarn) { $detail += " $voiceWarn" }
+                Set-StepStatus 4 'warn' $detail
                 Write-WizLog "pip failures: $($failed -join ', ')"
+            } elseif ($voiceWarn) {
+                Set-StepStatus 4 'warn' $voiceWarn
             } else {
-                Set-StepStatus 4 'done' 'All packages installed.'
+                Set-StepStatus 4 'done' 'All packages and the voice installed.'
             }
             Set-Progress 78
 
