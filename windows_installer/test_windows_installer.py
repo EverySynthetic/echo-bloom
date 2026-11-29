@@ -76,6 +76,16 @@ class TestWindowsInstaller(unittest.TestCase):
         self.assertIn("RequestExecutionLevel user", nsi_src)
         self.assertIn('level="asInvoker"', manifest_src)
 
+    def test_06b_wizard_window_is_not_launched_hidden(self) -> None:
+        # Regression, found live on a clean Win11 VM 2026-11-29: STARTUPINFO.wShowWindow=SW_HIDE
+        # is inherited as the child's first ShowWindow, so the WinForms wizard never appeared
+        # (process alive, idle, no window). The console is already suppressed by CREATE_NO_WINDOW.
+        import re
+        c_src = (build.HERE / "EchoBloomSetup.c").read_text(encoding="utf-8")
+        code = re.sub(r"/\*.*?\*/", "", c_src, flags=re.S)  # ignore comments
+        self.assertNotIn("SW_HIDE", code)
+        self.assertIn("CREATE_NO_WINDOW", code)
+
     def test_07_mingw_builds_valid_pe32plus_executable(self) -> None:
         if not shutil.which("x86_64-w64-mingw32-gcc"):
             self.skipTest("x86_64-w64-mingw32-gcc not installed")

@@ -266,8 +266,11 @@ int WINAPI wWinMain(
     ZeroMemory(&si, sizeof(si));
     ZeroMemory(&pi, sizeof(pi));
     si.cb = sizeof(si);
+    /* NOT SW_HIDE for the wizard: wShowWindow is inherited as the child's first ShowWindow,
+       so SW_HIDE hid the wizard's own form (found on a clean Win11 VM, 2026-11-29: the
+       process ran, idle, with no window). CREATE_NO_WINDOW below already keeps the console away. */
     si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = modeUninstall ? SW_SHOWNORMAL : SW_HIDE;
+    si.wShowWindow = SW_SHOWNORMAL;
 
     DWORD creationFlags = modeUninstall ? 0 : CREATE_NO_WINDOW;
 
