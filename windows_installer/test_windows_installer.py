@@ -12,10 +12,10 @@ class TestWindowsInstaller(unittest.TestCase):
         cls.version_str, cls.out_exe = build.stage_all(build.REPO_ROOT)
 
     def test_01_reads_version_from_version_py(self) -> None:
-        self.assertEqual(self.version_str, "1.3.6.4")
+        self.assertEqual(self.version_str, "1.3.6.5")
         self.assertEqual(
             build.parse_windows_four_part_version(self.version_str),
-            (1, 3, 6, 4),
+            (1, 3, 6, 5),
         )
 
     def test_02_staged_install_wizard_has_utf8_bom_and_crlf(self) -> None:
@@ -51,10 +51,10 @@ class TestWindowsInstaller(unittest.TestCase):
     def test_04_version_headers_match_version_py(self) -> None:
         h_text = (build.BUILD_DIR / "version_autogen.h").read_text(encoding="utf-8")
         nsh_text = (build.BUILD_DIR / "version_autogen.nsh").read_text(encoding="utf-8")
-        self.assertIn('#define EB_VERSION_STR    "1.3.6.4"', h_text)
+        self.assertIn('#define EB_VERSION_STR    "1.3.6.5"', h_text)
         self.assertIn('#define EB_VER_MAJOR      1', h_text)
-        self.assertIn('#define EB_VER_BUILD      4', h_text)
-        self.assertIn('!define EB_VERSION_STR "1.3.6.4"', nsh_text)
+        self.assertIn('#define EB_VER_BUILD      5', h_text)
+        self.assertIn('!define EB_VERSION_STR "1.3.6.5"', nsh_text)
 
     def test_05_pe_resource_compiles_with_windres(self) -> None:
         if not (
@@ -69,7 +69,7 @@ class TestWindowsInstaller(unittest.TestCase):
         self.assertGreater(len(blob), 60000)
         # Verify UTF-16LE version strings and manifest are embedded in the COFF object
         self.assertIn("Echo Bloom Setup".encode("utf-16le"), blob)
-        self.assertIn("1.3.6.4".encode("utf-16le"), blob)
+        self.assertIn("1.3.6.5".encode("utf-16le"), blob)
         self.assertIn("Donald Mellinger".encode("utf-16le"), blob)
         self.assertIn(b'level="asInvoker"', blob)
         self.assertIn(build.UTF8_BOM + b"#Requires -Version 5.1", blob)
@@ -105,7 +105,7 @@ class TestWindowsInstaller(unittest.TestCase):
         self.assertTrue(pe_bytes.startswith(b"MZ"))
         self.assertIn(b"PE\x00\x00", pe_bytes)
         self.assertIn("Echo Bloom Setup".encode("utf-16le"), pe_bytes)
-        self.assertIn("1.3.6.4".encode("utf-16le"), pe_bytes)
+        self.assertIn("1.3.6.5".encode("utf-16le"), pe_bytes)
         self.assertIn("Donald Mellinger".encode("utf-16le"), pe_bytes)
         self.assertIn(b'level="asInvoker"', pe_bytes)
 

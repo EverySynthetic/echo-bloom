@@ -35,8 +35,8 @@ class WizardUpdate(unittest.TestCase):
     def test_change_lines_from_the_real_changelog(self):
         text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         d = Path(tempfile.mkdtemp()); (d / "c.md").write_text(text, encoding="utf-8")
-        out = self.ps("Get-EbChangeLines (Get-Content '%s' -Raw) '1.3.6.2'" % (d / "c.md")).splitlines()
-        self.assertEqual(len(out), 2, out); self.assertTrue(out[0].startswith("1.3.6.4  ")); self.assertTrue(out[1].startswith("1.3.6.3  "))
+        out = self.ps("Get-EbChangeLines (Get-Content '%s' -Raw) '1.3.6.3'" % (d / "c.md")).splitlines()
+        self.assertEqual(len(out), 2, out); self.assertTrue(out[0].startswith("1.3.6.5  ")); self.assertTrue(out[1].startswith("1.3.6.4  "))
         self.assertEqual(self.ps("@(Get-EbChangeLines (Get-Content '%s' -Raw) '9.9.9').Count" % (d / "c.md")), "0")
 
     def info(self, local, remote, changelog="## 1.0.1\n\n**Fixes the thing.** more words\n\n## 1.0.0\n\n**Start.**\n", fail=False):
