@@ -2460,7 +2460,7 @@ echo
 echo -e "${BOLD}[ 6 / 6 ]  Remote Access (reach your Kin from anywhere)${NC}"
 echo
 echo "  Your Kin are running on this machine. Without this step,"
-echo "  you can only talk to them when you're on this network."
+echo "  you can only talk to them from this computer."
 echo
 if $APP_UP; then
     setup_remote_access

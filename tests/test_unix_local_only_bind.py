@@ -51,6 +51,13 @@ class InstallShSource(unittest.TestCase):
         self.assertIn("sudo tailscale serve --bg --http=${PORT} http://127.0.0.1:${PORT}", body)  # the fallback to tell the user
 
 
+class RemoteAccessStep(unittest.TestCase):
+    def test_step_6_does_not_say_the_network_can_reach_it(self):
+        # found in the Debian VM run (2026-11-30): the page said "on this network" after the bind became localhost
+        self.assertIn("you can only talk to them from this computer.", INSTALL)
+        self.assertNotIn("you can only talk to them when you're on this network", INSTALL)
+
+
 class OtherFiles(unittest.TestCase):
     def test_start_readme_setup_and_main_docs_are_local(self):
         for name in ("start.sh", "README.md", "setup.py", "main.py"):
