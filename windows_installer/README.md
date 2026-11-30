@@ -4,7 +4,7 @@ Signable Windows x86_64 installer wrapper for Echo Bloom's 5-page dark-themed
 PowerShell WinForms installer (`install_wizard.ps1`).
 
 ## What It Does
-- **Reads `VERSION` dynamically from `../version.py`** (`1.3.6.4`) at build time and embeds it into the PE `VS_VERSION_INFO` resource (`FileVersion`, `ProductVersion`, `CompanyName: Donald Mellinger (EverySynthetic)`, `ProductName: Echo Bloom`) and `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoBloom\DisplayVersion`.
+- **Reads `VERSION` dynamically from `../version.py`** (`1.3.6.5`) at build time and embeds it into the PE `VS_VERSION_INFO` resource (`FileVersion`, `ProductVersion`, `CompanyName: Donald Mellinger (EverySynthetic)`, `ProductName: Echo Bloom`) and `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoBloom\DisplayVersion`.
 - **Requests `asInvoker` (`user`) execution level** via `EchoBloomSetup.manifest` (`RequestExecutionLevel user` in NSIS) — never triggers a UAC Administrator prompt, so the exe itself never asks. The tools it installs can: Page 2 of the wizard says Windows may ask permission once or twice (Python's installer, a Microsoft runtime for the voice) and to choose Yes. `build.py` refuses a wizard that goes back to claiming no admin rights are needed.
 - **Preserves the 5-page WinForms transparency wizard (`install_wizard.ps1`) unchanged**, including Page 2 (`WHAT THIS INSTALLS`) before anything is downloaded or written.
 - **Prepends a UTF-8 BOM (`\xEF\xBB\xBF`) + CRLF to the staged `install_wizard.ps1`** so Windows PowerShell 5.1 (`-File`) parses all UTF-8 box-drawing (`─`), geometric (`■`, `○`), arrow (`→`, `←`), and em-dash (`—`) characters as UTF-8 instead of Windows-1252 smart quotes.
@@ -54,7 +54,7 @@ python3 windows_installer/build.py --backend nsis
 
 Outputs:
 - `windows_installer/dist/EchoBloomSetup.exe`
-- `windows_installer/dist/EchoBloomSetup-1.3.6.4.exe`
+- `windows_installer/dist/EchoBloomSetup-1.3.6.5.exe`
 
 ---
 

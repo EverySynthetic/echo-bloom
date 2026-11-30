@@ -9,6 +9,15 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 ---
 
+## 1.3.6.5
+
+**Windows: answers on this computer only.** Echo Bloom used to listen to every device on your network, which is also why Windows asked about its Firewall. It now listens to this computer alone, so that box no longer appears.
+
+- **Your phone needs the Cloudflare link.** To open Echo Bloom from your phone, use the free Cloudflare link the installer offers on its last page. The install page and the installer now say so. If you would rather share it on a network you trust, change `--host 127.0.0.1` to `--host 0.0.0.0` in `launch_server.vbs` (a reinstall puts it back). To switch an existing install over, run the installer again and choose Update now.
+- **The voice now installs on a clean Windows, or tells you it didn't.** A fresh Windows was missing a Microsoft component the voice needs, and the voice download then failed on a certificate check. The installer carried on with a green tick and your Kin could not speak. It now installs the component (Windows asks permission once), downloads the voice, and if either step fails says "Your Kin will answer in text only until a voice is installed" and writes the reason to the install log. The command-line installer (`install.ps1`) does the same.
+- **Installer wording.** The installer no longer claims "no admin rights required"; it says which permission boxes Windows may show and why. The last page's footer no longer overlaps its text, and a startup method that works is no longer shown as a red X.
+- **An empty "update available" bar is gone.** On a fresh install the dashboard showed a bar reading "Echo Bloom is available -- you're on ." on every page, with no version in it. It now stays hidden until the check finds something newer.
+
 ## 1.3.6.4
 
 **Privacy.** Three things left your machine that did not need to, and the docs said less than the truth about what leaves at all.
