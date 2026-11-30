@@ -2,8 +2,8 @@
 
 Clean Windows 11 test, 2026-11-29: the wizard and install.ps1 started the server
 with --host 0.0.0.0. Windows Firewall asked about Python, and anyone on the same
-Wi-Fi could open the login page; on a fresh install the first visitor sets the
-password. Don's call (2026-11-29): bind 127.0.0.1. Cloudflare (wizard page 5) is
+Wi-Fi could open the login page (setting the first password from another machine
+already needs the setup code, so this is hardening). Don's call (2026-11-29): bind 127.0.0.1. Cloudflare (wizard page 5) is
 the supported way to reach it from elsewhere, and it connects to localhost.
 """
 import re, unittest
