@@ -313,7 +313,7 @@ $pg2_items = @(
     'ffmpeg  —  voice features',
     'fastapi  uvicorn  bcrypt  cryptography',
     'faster-whisper  piper-tts  aiohttp',
-    'A voice model  —  so your Kin can speak',
+    'A voice model  —  so your AI can speak',
     "App files  →  %LOCALAPPDATA%\EchoBloom\",
     'Windows Scheduled Task  (auto-start at login)',
     'Start Menu shortcut'
@@ -461,7 +461,7 @@ $pg5 = New-Page
 $pg5.Controls.Add((New-Lbl 'REMOTE ACCESS' 40 24 480 30 $C_FG $F_TITLE))
 
 $script:pg5_body = New-Lbl `
-    "Right now your Kin only answers on this computer.`n`nCloudflare gives you a free public URL - no account, ready in under a minute. Your app password still protects it." `
+    "Right now your AI only answers on this computer.`n`nCloudflare gives you a free public URL - no account, ready in under a minute. Your app password still protects it." `
     40 64 480 90 $C_FG $F_MD
 $pg5.Controls.Add($script:pg5_body)
 
@@ -906,7 +906,7 @@ function Start-InstallWorker {
         function Install-EbVoice {
             param([string]$Python, [string]$VoiceDir, [scriptblock]$Say = { param($m) })
             $log = New-Object System.Collections.ArrayList
-            $textOnly = 'Your Kin will answer in text only until a voice is installed.'
+            $textOnly = 'Your AI will answer in text only until a voice is installed.'
             if (-not (Test-Path $VoiceDir)) { New-Item -ItemType Directory -Path $VoiceDir -Force | Out-Null }
             if (Test-EbVoiceFile $VoiceDir) {
                 return [pscustomobject]@{ State = 'done'; Detail = 'Voice already installed.'; Log = @('voice: already present') }
@@ -1234,7 +1234,7 @@ function Start-InstallWorker {
                 if ($voice.State -ne 'done') { $voiceWarn = $voice.Detail }
             } catch {
                 Write-WizLog "voice setup failed: $($_.Exception.Message)"
-                $voiceWarn = 'The voice could not be set up. Your Kin will answer in text only until a voice is installed.'
+                $voiceWarn = 'The voice could not be set up. Your AI will answer in text only until a voice is installed.'
             }
 
             $scriptsDst = "$env:USERPROFILE\.local\share\echo_bloom\scripts"

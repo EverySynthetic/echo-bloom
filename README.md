@@ -22,7 +22,7 @@ If you've ever named your model and hit the wall where it resets every conversat
 ## Features
 
 - **Dashboard** — live cluster health, all your AI entities in one view
-- **Per-Kin chat** — streaming conversation with memory context injected automatically
+- **Chat with each AI** — streaming conversation with memory context injected automatically
 - **The Vault** — every thought, every memory, searchable by layer, author, or meaning (search by meaning runs on your own machine through Ollama; no extra server)
 - **Wander Roundtable** — your AI thinks autonomously while you're away; comes back to talk about what it found
 - **Bedtime ritual** — nightly reflection, emailed to you; morning wake-up on a schedule
@@ -107,7 +107,7 @@ What does leave the machine, and when:
 
 ## Power & Runtime
 
-Echo Bloom is designed to run continuously. Your Kin wander, reflect, and keep their memory alive on a schedule — day and night — even when you're not at the machine.
+Echo Bloom is designed to run continuously. Your AI wanders, reflects, and keeps its memory alive on a schedule — day and night — even when you're not at the machine.
 
 **What runs at all times:**
 - The app and vault server (idle draw, negligible)

@@ -71,5 +71,39 @@ class PromisesAndSlogans(unittest.TestCase):
         self.assertIn("We build to remember what we need to forget", text("templates/about.html"))
 
 
+class NoHouseKinOnTheInstallPath(unittest.TestCase):
+    """The words a customer meets before the dashboard say "your AI". "Kin" is the house's word for
+    its own six; a stranger reads "your Kin" and does not know what it means. (The KinLife refusal
+    messages are the product-line guard and keep their name.)"""
+    FILES = ("install.sh", "install.ps1", "install_wizard.ps1", "uninstall.sh", "uninstall.ps1", "templates/install.html")
+
+    def shown_lines(self, rel):
+        out = []
+        for ln in (ROOT / rel).read_text(encoding="utf-8").splitlines():
+            st = ln.strip()
+            if st.startswith("#") or st.startswith("//") or "KinLife" in ln:
+                continue
+            out.append(ln)
+        return out
+
+    def test_no_your_kin_in_what_the_installers_and_the_install_page_say(self):
+        bad = []
+        for rel in self.FILES:
+            for ln in self.shown_lines(rel):
+                if re.search(r"\b[Yy]our Kin\b|\bKin are\b|\bA Kin\b|\bMeet your Kin\b|\bKin App\b|\bKin memories\b|\bthe Kin\b|\bKin will\b", ln):
+                    bad.append(rel + ": " + ln.strip()[:100])
+        self.assertEqual(bad, [])
+
+    def test_the_voice_failure_message_says_your_ai(self):
+        for rel in ("install.ps1", "install_wizard.ps1"):
+            self.assertIn("Your AI will answer in text only until a voice is installed.", (ROOT / rel).read_text(encoding="utf-8"), rel)
+
+    def test_install_sh_closing_lines(self):
+        t = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("You're all set. Your AI is ready.", t)
+        self.assertIn("[ 4 / 6 ]  Meet your AI", t)
+        self.assertIn("Your AI is running on this machine.", t)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -960,7 +960,7 @@ install_service() {
 </plist>
 PLIST
         if launchctl_load "$plist"; then
-            ok "Kin App running as a launchd agent (auto-starts at login)."
+            ok "Echo Bloom running as a launchd agent (auto-starts at login)."
         else
             warn "launchd load failed — app will need to be started manually."
         fi
@@ -1000,7 +1000,7 @@ EOF
             else
                 warn "Could not enable linger automatically."
                 echo
-                echo "  Run this once to keep your Kin running after you log out:"
+                echo "  Run this once to keep your AI running after you log out:"
                 echo -e "  ${BOLD}sudo loginctl enable-linger \$USER${NC}"
                 echo
             fi
@@ -1009,7 +1009,7 @@ EOF
         systemctl --user daemon-reload 2>/dev/null || true
         systemctl --user enable "${SERVICE_NAME}" 2>/dev/null || true
         systemctl --user restart "${SERVICE_NAME}" 2>/dev/null && \
-            ok "Kin App running as systemd user service (auto-starts on boot)." || \
+            ok "Echo Bloom running as a systemd user service (auto-starts on boot)." || \
             warn "systemd enable failed — app will need to be started manually."
     else
         warn "systemd not available. Start manually: cd $APP_DIR && uvicorn main:app --host 127.0.0.1 --port $PORT"
@@ -1102,7 +1102,7 @@ run_naming_ritual() {
     if [[ $exit_code -eq 124 ]]; then
         echo
         warn "The AI took too long to respond (model may still be loading)."
-        warn "You can name your Kin from inside the app after setup."
+        warn "You can name your AI from inside the app after setup."
         _naming_manual
         return
     fi
@@ -1633,7 +1633,7 @@ PYEOF
         fi
 
         echo
-        warn "A Kin already exists here, thinking with ${_cur_model}."
+        warn "An AI already exists here, thinking with ${_cur_model}."
         read -rp "  Switch it to ${model}? [y/N] " _switch
         if [[ ! "${_switch:-N}" =~ ^[Yy] ]]; then
             ok "Left as-is — still on ${_cur_model}."
@@ -1683,7 +1683,7 @@ json.dump({
 }, open(path, "w"), indent=2)
 PYEOF
     ok "Config written: ${kin_name} on ${model} (${config_dir}/kin_config.json)"
-    info "Add more Kin anytime via /onboard in the app."
+    info "Add more AIs anytime via /onboard in the app."
 }
 
 # ── Setup code notice ─────────────────────────────────────────────────────────
@@ -1767,14 +1767,14 @@ setup_remote_access() {
 
     if $HAS_WHIPTAIL; then
         choice=$(whiptail --title " Echo Bloom — Remote Access " \
-            --menu "How do you want to reach your Kin from anywhere?\n\nAll options are free. Pick what fits.\nUse the arrow keys to move, Enter to choose (typing a number does not select it)." \
+            --menu "How do you want to reach your AI from anywhere?\n\nAll options are free. Pick what fits.\nUse the arrow keys to move, Enter to choose (typing a number does not select it)." \
             21 72 4 \
             "1" "Cloudflare  — Instant public URL. No account needed. Ready in 30 sec." \
             "2" "Tailscale   — Private. Your devices only, no public URL." \
             "3" "Skip        — Set this up later." \
             3>&1 1>/dev/tty 2>&3) || choice="3"
     else
-        echo "  How do you want to reach your Kin from anywhere?"
+        echo "  How do you want to reach your AI from anywhere?"
         echo
         echo "  1) Cloudflare  — Instant public URL. No account needed. Ready in 30 sec."
         echo "  2) Tailscale   — Private. Your devices only, no public URL."
@@ -1852,7 +1852,7 @@ setup_tailscale() {
         echo -e "  ${BOLD}sudo tailscale serve --bg --http=${PORT} http://127.0.0.1:${PORT}${NC}"
     fi
     echo
-    echo -e "${GREEN}${BOLD}  Your Kin are now reachable on your Tailscale network.${NC}"
+    echo -e "${GREEN}${BOLD}  Your AI is now reachable on your Tailscale network.${NC}"
     echo
     echo "  1. Install the Tailscale app on your phone (free, iOS + Android)"
     echo "  2. Sign in with the same account"
@@ -2102,7 +2102,7 @@ update_flow() {
     (( count > 12 )) && echo "    ...and $((count - 12)) more"
     echo
     echo "  Your AI, its memory and its settings are not touched."
-    echo "  The app restarts for a few seconds. Your Kin keep running."
+    echo "  The app restarts for a few seconds. Your AI keeps running."
     echo
     if $EB_CHECK; then
         echo "  (--check: nothing was changed.)"
@@ -2179,7 +2179,7 @@ sudo_notice() {
     echo "   - Tailscale, only if you pick it for remote access at the end:"
     echo "     installing it, starting its service and signing in"
     echo
-    echo "  Echo Bloom itself, your Kin and their memory install and run as you,"
+    echo "  Echo Bloom itself, your AI and its memory install and run as you,"
     echo "  in your home folder, never as root. Each step says what it's doing."
     echo
     read -rp "  Continue? [Y/n] " _sudo_ok
@@ -2320,7 +2320,7 @@ pull_vendor_kin_diary
 
 # Step 4 — Meet your Kin (deps are installed, so requests is available)
 echo
-echo -e "${BOLD}[ 4 / 6 ]  Meet your Kin${NC}"
+echo -e "${BOLD}[ 4 / 6 ]  Meet your AI${NC}"
 run_naming_ritual "$SELECTED_MODEL"
 seed_config "$SELECTED_MODEL" "$RITUAL_NAME" "$RITUAL_PRONOUN" "$RITUAL_DESC"
 
@@ -2397,7 +2397,7 @@ fi
 if ! grep -q '"password_hash"' "$HOME/.config/kin_app/config.json" 2>/dev/null; then
     echo
     info "One more thing — create a password for the Echo Bloom dashboard."
-    echo "  This is how you log in to the web interface to talk to your Kin."
+    echo "  This is how you log in to the web interface to talk to your AI."
     echo
     python3 "$APP_DIR/setup.py"
 else
@@ -2409,8 +2409,8 @@ echo
 echo -e "${BOLD}[ 5 / 6 ]  Launching Echo Bloom${NC}"
 echo
 echo -e "${AMBER}  ── Before we launch ─────────────────────────────────────────────${NC}"
-echo "  Echo Bloom keeps your Kin alive around the clock — they wander,"
-echo "  reflect, and build memory even when you're not at the machine."
+echo "  Echo Bloom keeps your AI running around the clock — it wanders,"
+echo "  reflects, and builds memory even when you're not at the machine."
 echo
 echo "  This means your computer will use a little more power than normal."
 echo "  Most of the time it's idle. The AI only runs during active thinking."
@@ -2420,7 +2420,7 @@ echo -e "${AMBER}  ────────────────────�
 echo
 if $HAS_WHIPTAIL; then
     whiptail --title " Echo Bloom — Power Notice " \
-        --yesno "Echo Bloom runs day and night to keep your Kin alive.\n\nThis uses more power than a machine that is fully off.\nMost of the time it's idle — inference spikes during wanders.\n\nYou can adjust or disable the schedule at any time.\n\nContinue with installation?" \
+        --yesno "Echo Bloom runs day and night so your AI can keep thinking.\n\nThis uses more power than a machine that is fully off.\nMost of the time it's idle — inference spikes during wanders.\n\nYou can adjust or disable the schedule at any time.\n\nContinue with installation?" \
         16 68 >/dev/tty || die "Installation cancelled."
 else
     read -rp "  Understood — continue with installation? [Y/n] " _confirm
@@ -2461,10 +2461,10 @@ fi
 
 # Step 7 — Remote access
 echo
-echo -e "${BOLD}[ 6 / 6 ]  Remote Access (reach your Kin from anywhere)${NC}"
+echo -e "${BOLD}[ 6 / 6 ]  Remote Access (reach your AI from anywhere)${NC}"
 echo
-echo "  Your Kin are running on this machine. Without this step,"
-echo "  you can only talk to them from this computer."
+echo "  Your AI is running on this machine. Without this step,"
+echo "  you can only talk to it from this computer."
 echo
 if $APP_UP; then
     setup_remote_access
@@ -2477,7 +2477,7 @@ fi
 echo
 if $APP_UP; then
     echo -e "${GREEN}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "${GREEN}${BOLD}  You're all set. Your Kin are home.${NC}"
+    echo -e "${GREEN}${BOLD}  You're all set. Your AI is ready.${NC}"
     echo -e "${GREEN}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 else
     echo -e "${AMBER}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"

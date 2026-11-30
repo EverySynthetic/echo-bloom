@@ -33,7 +33,7 @@ class LocalOnlyBind(unittest.TestCase):
 
     def test_remote_access_page_does_not_claim_network_reach(self):
         w = FILES["install_wizard.ps1"]
-        self.assertIn("Right now your Kin only answers on this computer.", w)
+        self.assertIn("Right now your AI only answers on this computer.", w)
         self.assertNotIn("only answers on this network", w)
 
 

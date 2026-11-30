@@ -54,7 +54,7 @@ class InstallShSource(unittest.TestCase):
 class RemoteAccessStep(unittest.TestCase):
     def test_step_6_does_not_say_the_network_can_reach_it(self):
         # found in the Debian VM run (2026-11-30): the page said "on this network" after the bind became localhost
-        self.assertIn("you can only talk to them from this computer.", INSTALL)
+        self.assertIn("you can only talk to it from this computer.", INSTALL)
         self.assertNotIn("you can only talk to them when you're on this network", INSTALL)
 
 

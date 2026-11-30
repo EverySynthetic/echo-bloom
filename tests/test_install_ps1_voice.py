@@ -95,7 +95,7 @@ class CallSite(unittest.TestCase):
         self.assertNotIn("piper.download_voices en_US", PS1.replace(block(PS1), ""),
                          "the old Out-Null download call must be gone")
         self.assertNotIn("| Out-Null\n        if (Get-ChildItem -Path $voiceDir", PS1)
-        self.assertRegex(PS1, r"\$script:Warned \+= 'voice \(Kin will answer in text only\)'")
+        self.assertRegex(PS1, r"\$script:Warned \+= 'voice \(your AI will answer in text only\)'")
 
     def test_block_is_defined_before_it_is_used(self):
         self.assertLess(PS1.index(B), PS1.index("Install-EbVoice -Python $PYTHON"))

@@ -75,9 +75,9 @@ echo "  everysynthetic.org"
 echo
 
 if [ "$ALL" -eq 1 ]; then
-  echo "  --all is set. This will DELETE your Kin memories and thoughts."
+  echo "  --all is set. This will DELETE your AI's memories and thoughts."
 else
-  echo "  Kin memories, thoughts, logs and vault will be KEPT unless you pass --all."
+  echo "  Your AI's memories, thoughts, logs and vault will be KEPT unless you pass --all."
   echo "  Program scripts (wander, bedtime, roundtable) are always removed."
 fi
 echo

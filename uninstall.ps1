@@ -176,9 +176,9 @@ function Uninstall-EchoBloom {
     Assert-NotKinLifeUninstall -DataDir $DATA_DIR
 
     if ($script:All) {
-        Write-Host "  -All is set. This will DELETE your Kin memories and thoughts." -ForegroundColor Red
+        Write-Host "  -All is set. This will DELETE your AI's memories and thoughts." -ForegroundColor Red
     } else {
-        Say "Your Kin memories, thoughts, logs and vault will be KEPT unless you type ALL." 'DarkGray'
+        Say "Your AI's memories, thoughts, logs and vault will be KEPT unless you type ALL." 'DarkGray'
         Say "Program scripts (wander, bedtime, roundtable) are always removed." 'DarkGray'
     }
     Write-Host ""

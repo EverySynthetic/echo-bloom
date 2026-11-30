@@ -480,7 +480,7 @@ function Test-EbVoiceFile {
 function Install-EbVoice {
     param([string]$Python, [string]$VoiceDir, [scriptblock]$Say = { param($m) })
     $log = New-Object System.Collections.ArrayList
-    $textOnly = 'Your Kin will answer in text only until a voice is installed.'
+    $textOnly = 'Your AI will answer in text only until a voice is installed.'
     if (-not (Test-Path $VoiceDir)) { New-Item -ItemType Directory -Path $VoiceDir -Force | Out-Null }
     if (Test-EbVoiceFile $VoiceDir) {
         return [pscustomobject]@{ State = 'done'; Detail = 'Voice already installed.'; Log = @('voice: already present') }
@@ -533,7 +533,7 @@ if ($voice.State -eq 'done') {
     Write-Step "Voice: $($voice.Detail)" 'Green'
 } else {
     Write-Step "Voice: $($voice.Detail)" 'Yellow'
-    $script:Warned += 'voice (Kin will answer in text only)'
+    $script:Warned += 'voice (your AI will answer in text only)'
 }
 
 # ── Default config ────────────────────────────────────────────────────────────
