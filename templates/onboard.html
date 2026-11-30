@@ -74,7 +74,13 @@
     <div class="onboard-form">
       <input class="onboard-input" id="kin-name" placeholder="name — e.g. Eli, Atlas, whatever feels right">
 
-      <div class="onboard-row">
+      {% if skipped_nodes %}
+      <div class="onboard-desc" id="kin-here-note" style="margin:0 0 10px;font-size:0.82rem;color:var(--text-dim)">
+        Ollama is running on this computer, so your AI will live here.
+        <a href="#" onclick="useAnotherMachine(); return false;">My AI runs on another machine</a>
+      </div>
+      {% endif %}
+      <div class="onboard-row" id="kin-node-row">
         <select class="onboard-input" id="kin-node-select" onchange="onNodeSelect()" style="flex:2">
           <option value="">— which machine do they live on? —</option>
         </select>
@@ -199,7 +205,15 @@ let kin      = (EXISTING.kin   || []).map(k => ({...k}));
 renderNodeList();
 renderKinList();
 populateNodeSelect();
-goStep(1);
+// One computer with Ollama on it opens at the AI step; "My AI runs on another machine" goes back.
+const SKIPPED_NODES = {{ 'true' if skipped_nodes else 'false' }};
+if (SKIPPED_NODES) document.getElementById('kin-node-row').style.display = 'none';
+goStep({{ step | int }});
+
+function useAnotherMachine() {
+  document.getElementById('kin-node-row').style.display = '';
+  goStep(1);
+}
 
 const existingVault = EXISTING.vault_url || '';
 if (existingVault && existingVault !== 'none') {

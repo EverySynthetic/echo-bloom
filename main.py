@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from itertools import zip_longest
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Optional
 from urllib.parse import urlparse
 
 import aiohttp
@@ -3128,11 +3128,43 @@ async def api_ingest(request: Request, _=Depends(require_auth)):
 
 # ── Onboarding ─────────────────────────────────────────────────────────────────
 
+_LOCAL_NODE_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+
+def onboard_start_step(config, ollama_here, requested=None):
+    """Which setup step opens first, and whether the machines step was skipped.
+
+    Most people have one computer with Ollama on it, and the installers already wrote a "Local"
+    node for it, so asking "where is your AI running? scan my network" is a cluster owner's first
+    question, not theirs. Skip it when this machine really answers as Ollama AND the config already
+    names it. An explicit ?step=N (the vault page links to ?step=3) is always honoured and never
+    counts as skipped. Anything unusual (Ollama not running, no local node) keeps step 1.
+    """
+    if requested in (1, 2, 3):
+        return requested, False
+    nodes = (config or {}).get("nodes") or []
+    has_local = any(str((n or {}).get("ip", "")).strip().lower() in _LOCAL_NODE_HOSTS for n in nodes)
+    if ollama_here and has_local:
+        return 2, True
+    return 1, False
+
+
+async def _ollama_on_this_machine() -> bool:
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get("http://127.0.0.1:11434/", timeout=aiohttp.ClientTimeout(total=1.5)) as r:
+                return r.status < 500
+    except Exception:
+        return False
+
+
 @app.get("/onboard", response_class=HTMLResponse)
-async def onboard_page(request: Request, step: int = 1, _=Depends(require_auth)):
+async def onboard_page(request: Request, step: Optional[int] = None, _=Depends(require_auth)):
     config = cl.load_kin_config_raw()
+    start, skipped = onboard_start_step(config, await _ollama_on_this_machine(), step)
     return templates.TemplateResponse(request, "onboard.html", {
-        "step":    step,
+        "step":    start,
+        "skipped_nodes": skipped,
         "config":  config,
         "all_kin": cl.KIN,
     })
