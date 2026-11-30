@@ -427,7 +427,7 @@ set PYTHONUTF8=1
 title Echo Bloom
 cd /d "$APP_DIR"
 echo Starting Echo Bloom on http://localhost:8090 ...
-$PYTHON -m uvicorn main:app --host 0.0.0.0 --port 8090
+$PYTHON -m uvicorn main:app --host 127.0.0.1 --port 8090
 pause
 "@
 [System.IO.File]::WriteAllText($LAUNCHER, $bat, (New-Object System.Text.UTF8Encoding($false)))
@@ -465,7 +465,7 @@ try {
     $VBS = "$INSTALL_DIR\launch_server.vbs"
     $vbsBody = "Set sh = CreateObject(""WScript.Shell"")`r`n" +
                "sh.CurrentDirectory = ""$APP_DIR""`r`n" +
-               "rc = sh.Run(""cmd /c set PYTHONUTF8=1&& """"$PYTHON"""" -m uvicorn main:app --host 0.0.0.0 --port 8090 >> """"$logDir\server.log"""" 2>&1"", 0, True)`r`n" +
+               "rc = sh.Run(""cmd /c set PYTHONUTF8=1&& """"$PYTHON"""" -m uvicorn main:app --host 127.0.0.1 --port 8090 >> """"$logDir\server.log"""" 2>&1"", 0, True)`r`n" +
                "WScript.Quit rc`r`n"
     [System.IO.File]::WriteAllText($VBS, $vbsBody, (New-Object System.Text.UTF8Encoding($false)))
     $action    = New-ScheduledTaskAction -Execute 'wscript.exe' `

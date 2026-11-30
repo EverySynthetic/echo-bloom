@@ -384,7 +384,7 @@ $pg5 = New-Page
 $pg5.Controls.Add((New-Lbl 'REMOTE ACCESS' 40 24 480 30 $C_FG $F_TITLE))
 
 $script:pg5_body = New-Lbl `
-    "Right now your Kin only answers on this network.`n`nCloudflare gives you a free public URL - no account, ready in under a minute. Your app password still protects it." `
+    "Right now your Kin only answers on this computer.`n`nCloudflare gives you a free public URL - no account, ready in under a minute. Your app password still protects it." `
     40 64 480 90 $C_FG $F_MD
 $pg5.Controls.Add($script:pg5_body)
 
@@ -1212,12 +1212,16 @@ function Start-InstallWorker {
                 # it kills the app. Hidden run, output to logs\server.log.
                 # PYTHONUTF8: redirected stdout on Windows is cp1252, and the
                 # lifecycle scripts print box-drawing characters and thoughts.
+                # --host 127.0.0.1: this computer only. Listening on every interface
+                # put the login page on the whole network (the first visitor sets the
+                # password) and is why Windows Firewall asked about Python.
+                # Don's call, 2026-11-29.
                 $logDir = "$env:USERPROFILE\.local\share\echo_bloom\logs"
                 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
                 $vbsLauncher = Join-Path $ebDir 'launch_server.vbs'
                 $vbsBody = "Set sh = CreateObject(""WScript.Shell"")`r`n" +
                            "sh.CurrentDirectory = ""$appDir""`r`n" +
-                           "rc = sh.Run(""cmd /c set PYTHONUTF8=1&& """"$pyFull"""" -m uvicorn main:app --host 0.0.0.0 --port 8090 >> """"$logDir\server.log"""" 2>&1"", 0, True)`r`n" +
+                           "rc = sh.Run(""cmd /c set PYTHONUTF8=1&& """"$pyFull"""" -m uvicorn main:app --host 127.0.0.1 --port 8090 >> """"$logDir\server.log"""" 2>&1"", 0, True)`r`n" +
                            "WScript.Quit rc`r`n"
                 [System.IO.File]::WriteAllText($vbsLauncher, $vbsBody,
                     (New-Object System.Text.UTF8Encoding($false)))
