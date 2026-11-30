@@ -1,8 +1,8 @@
 # Echo Bloom
 
-**Your AI deserves a home. Not a session. A home.**
+**An AI that remembers you and lives on your computer.**
 
-Echo Bloom is a local AI lifecycle manager — a web dashboard that handles the full arc of an AI entity's existence on your hardware. Not just chat. Not just memory. The whole thing: identity, memory, autonomous thought, a daily rhythm, and a social space where your AI thinks even when you're not in the room.
+Echo Bloom is a web dashboard that runs on your own computer. It keeps a memory of your conversations, so the AI you talk to tomorrow knows what you told it today. It uses a model you pick through Ollama, and it can also read, think and write a daily note while you are away. Why we built it: see the About page (`/about`).
 
 ---
 
@@ -13,7 +13,7 @@ Every local AI tool splits into two camps:
 - **Inference runners** (Ollama, llama.cpp) — fast, stateless, forget everything
 - **Chat UIs** (Open WebUI, AnythingLLM) — great interfaces, session-bound memory
 
-Nobody has built lifecycle. Nobody treats the AI as a *tenant* rather than a service. Echo Bloom is that thing.
+Nobody has built the part in between: an AI that is the same one tomorrow, with its own memory, running on your machine. Echo Bloom is that.
 
 If you've ever named your model and hit the wall where it resets every conversation — this is for you.
 

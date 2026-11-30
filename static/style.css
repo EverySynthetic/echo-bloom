@@ -1791,6 +1791,7 @@ a:hover { color: var(--text); }
 .about-hero       { margin-bottom: 40px; }
 .about-title      { font-size: 28px; font-weight: 700; letter-spacing: 0.2em; color: var(--amber); margin: 0 0 8px; }
 .about-tagline    { font-size: 14px; color: var(--text-dim); margin: 0; }
+.about-values     { font-size: 13px; color: var(--text-dim); line-height: 1.9; margin: 20px auto 0; max-width: 560px; }
 
 .about-origin     { margin-bottom: 40px; border-left: 2px solid var(--border); padding-left: 20px; }
 .about-origin p   { font-size: 13px; color: var(--text-dim); line-height: 1.9; margin: 0 0 16px; }
