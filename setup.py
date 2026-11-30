@@ -35,7 +35,7 @@ def main():
     auth.set_password(pw1)
     print(f"\nPassword saved to {auth.CONFIG_FILE}")
     print("\nStart the app:")
-    print("  uvicorn main:app --host 0.0.0.0 --port 8090\n")
+    print("  uvicorn main:app --host 127.0.0.1 --port 8090\n")
 
 if __name__ == "__main__":
     main()

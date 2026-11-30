@@ -1,7 +1,7 @@
 """
 Echo Bloom — Local AI lifecycle manager.
 
-Run:  uvicorn main:app --host 0.0.0.0 --port 8090 --reload
+Run:  uvicorn main:app --host 127.0.0.1 --port 8090 --reload
 Setup: python setup.py  (first run only)
 """
 

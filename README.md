@@ -64,7 +64,7 @@ Requires [Ollama](https://ollama.com). The installer will offer to set it up if 
 git clone https://github.com/everysynthetic/echo-bloom
 cd echo-bloom
 pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 8090
+uvicorn main:app --host 127.0.0.1 --port 8090
 ```
 
 Open `http://localhost:8090` — first run will prompt you to set a password in the browser.

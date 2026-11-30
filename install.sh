@@ -10,13 +10,15 @@ set -euo pipefail
 #   --yes, -y      do not ask "Update now?" (the app's Update button uses this)
 #   --install      run the full first-time install again, even if Echo Bloom is already here
 #   --which-mode   print "update" or "install" and stop
-EB_YES=false; EB_CHECK=false; EB_FORCE_INSTALL=false; EB_WHICH=false
+#   --local-only   make an existing install answer on this computer only (older installs answered to the whole network)
+EB_YES=false; EB_CHECK=false; EB_FORCE_INSTALL=false; EB_WHICH=false; EB_LOCAL_ONLY=false
 for _eb_arg in "$@"; do
     case "$_eb_arg" in
         --yes|-y) EB_YES=true ;;
         --check) EB_CHECK=true ;;
         --install|--reinstall) EB_FORCE_INSTALL=true ;;
         --which-mode) EB_WHICH=true ;;
+        --local-only) EB_LOCAL_ONLY=true ;;
     esac
 done
 
@@ -40,7 +42,7 @@ echo "=== Echo Bloom install $(date) ==="
 trap 'echo "INSTALL EXIT: line $LINENO, exit $?" >> "$INSTALL_LOG"' EXIT
 
 # Installer needs an interactive terminal for model selection and password setup.
-if [ ! -t 0 ] && ! $EB_YES && ! $EB_CHECK && ! $EB_WHICH; then
+if [ ! -t 0 ] && ! $EB_YES && ! $EB_CHECK && ! $EB_WHICH && ! $EB_LOCAL_ONLY; then
     echo ""
     echo "  Echo Bloom installer requires an interactive terminal."
     echo "  Download it first, then run it, so it can ask you questions:"
@@ -918,6 +920,10 @@ launchctl_load() {
     launchctl load -w "$plist" 2>/dev/null
 }
 
+# The app listens on this computer only (127.0.0.1). It used to listen on every network
+# interface, so anyone on the same Wi-Fi could open the login page, and on a fresh install
+# the first visitor sets the password. Phones and other devices reach it through the
+# Cloudflare or Tailscale choices below, which both connect to localhost.
 install_service() {
     if [[ "$IS_MACOS" == "true" ]]; then
         mkdir -p "$LAUNCHD_DIR" "$LAUNCHD_LOG_DIR"
@@ -934,7 +940,7 @@ install_service() {
         <string>$(_real_python)</string>
         <string>-m</string><string>uvicorn</string>
         <string>main:app</string>
-        <string>--host</string><string>0.0.0.0</string>
+        <string>--host</string><string>127.0.0.1</string>
         <string>--port</string><string>${PORT}</string>
     </array>
     <key>EnvironmentVariables</key>
@@ -970,7 +976,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=${APP_DIR}
-ExecStart=$(command -v python3) -m uvicorn main:app --host 0.0.0.0 --port ${PORT}
+ExecStart=$(command -v python3) -m uvicorn main:app --host 127.0.0.1 --port ${PORT}
 Restart=on-failure
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
@@ -1001,7 +1007,7 @@ EOF
             ok "Kin App running as systemd user service (auto-starts on boot)." || \
             warn "systemd enable failed — app will need to be started manually."
     else
-        warn "systemd not available. Start manually: cd $APP_DIR && uvicorn main:app --host 0.0.0.0 --port $PORT"
+        warn "systemd not available. Start manually: cd $APP_DIR && uvicorn main:app --host 127.0.0.1 --port $PORT"
     fi
 }
 
@@ -1830,6 +1836,16 @@ setup_tailscale() {
     fi
 
     ok "Tailscale connected.  IP: ${ts_ip}"
+
+    # The app listens on this computer only, so Tailscale has to carry the traffic in:
+    # "tailscale serve" listens on the tailnet address and forwards to localhost. Only
+    # devices signed in to your Tailscale account can reach it. It passes the request on
+    # through a proxy, so the app treats it as a remote visit and asks for the setup code.
+    if ! sudo tailscale serve --bg --http="${PORT}" "http://127.0.0.1:${PORT}" >/dev/null 2>&1; then
+        warn "Could not share Echo Bloom on your Tailscale network."
+        echo "  Run this once, then try the address below:"
+        echo -e "  ${BOLD}sudo tailscale serve --bg --http=${PORT} http://127.0.0.1:${PORT}${NC}"
+    fi
     echo
     echo -e "${GREEN}${BOLD}  Your Kin are now reachable on your Tailscale network.${NC}"
     echo
@@ -1976,6 +1992,43 @@ _eb_restart_running() {
     if (( ${#restarted[@]} )); then ok "Restarted: ${restarted[*]}"; else info "Nothing needed a restart."; fi
 }
 
+# Installs made before 1.3.6.5 started the app on every network interface. An update never
+# changes that on its own, because someone may be using Echo Bloom from another device on
+# purpose and an update must not cut them off. It says so and gives the one command.
+_eb_service_file() {
+    if $IS_MACOS; then echo "$LAUNCHD_DIR/${LAUNCHD_PREFIX}.app.plist"
+    else echo "$HOME/.config/systemd/user/${SERVICE_NAME}.service"; fi
+}
+_eb_note_open_bind() {
+    local f; f="$(_eb_service_file)"
+    [[ -f "$f" ]] && grep -q '0\.0\.0\.0' "$f" || return 0
+    warn "Echo Bloom here still answers to your whole network, so anyone on your Wi-Fi can open its login page."
+    echo "  The update left that as it was, in case you open Echo Bloom from other devices on purpose."
+    echo "  To make it answer on this computer only:  bash $0 --local-only"
+    echo "  (Your phone would then use the free Cloudflare link or Tailscale from the full installer:  bash $0 --install)"
+}
+
+# --local-only: move the service file to this-computer-only, keep a copy, restart what is running.
+_eb_localize_service() {
+    local f; f="$(_eb_service_file)"
+    if [[ ! -f "$f" ]]; then info "No Echo Bloom service file at $f, so nothing to change."; return 0; fi
+    if ! grep -q '0\.0\.0\.0' "$f"; then ok "Echo Bloom already answers on this computer only."; return 0; fi
+    cp -n "$f" "$f.bak-before-localhost" 2>/dev/null || true
+    if $IS_MACOS; then sed -i.tmp 's#<string>0\.0\.0\.0</string>#<string>127.0.0.1</string>#' "$f" && rm -f "$f.tmp"
+    else sed -i 's/--host 0\.0\.0\.0/--host 127.0.0.1/' "$f"; fi
+    if grep -q '0\.0\.0\.0' "$f"; then
+        warn "Could not make Echo Bloom answer on this computer only. Nothing was changed."
+        return 0
+    fi
+    if $IS_MACOS; then launchctl_load "$f" || true
+    else systemctl --user daemon-reload 2>/dev/null || true; fi
+    ok "Echo Bloom now answers on this computer only."
+    if command -v tailscale &>/dev/null && [[ -n "$(tailscale ip -4 2>/dev/null)" ]]; then
+        echo "  If you reach it over Tailscale, run this once:  sudo tailscale serve --bg --http=${PORT} http://127.0.0.1:${PORT}"
+    fi
+    echo "  To put the old setting back, copy $f.bak-before-localhost over $f."
+}
+
 _eb_refresh_scripts() {   # copy the new lifecycle scripts into place; same files install copies, nothing else
     local src="$APP_DIR/scripts" dst="$HOME/.local/share/echo_bloom/scripts" shared from="${1:-}"
     [[ -d "$src" ]] || return 0
@@ -2066,6 +2119,7 @@ update_flow() {
         install_deps
     fi
     _eb_refresh_scripts "$before"
+    _eb_note_open_bind
     _eb_restart_running
     echo
     ok "Updated${vnew:+ to $vnew}."
@@ -2076,6 +2130,11 @@ update_flow() {
     return 0
 }
 
+if $EB_LOCAL_ONLY; then
+    _eb_localize_service
+    _eb_restart_running
+    exit 0
+fi
 if $EB_WHICH; then
     if ! $EB_FORCE_INSTALL && is_existing_install; then echo update; else echo install; fi
     exit 0
@@ -2385,7 +2444,7 @@ else
     else
         echo "  Check what happened:  journalctl --user -u ${SERVICE_NAME} -n 40 --no-pager"
     fi
-    echo "  Or start it by hand:  cd $APP_DIR && python3 -m uvicorn main:app --host 0.0.0.0 --port ${PORT}"
+    echo "  Or start it by hand:  cd $APP_DIR && python3 -m uvicorn main:app --host 127.0.0.1 --port ${PORT}"
     echo "  Install log: $INSTALL_LOG"
 fi
 
