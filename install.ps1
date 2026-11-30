@@ -123,7 +123,6 @@ The following will be checked and installed if missing:
     bcrypt           password hashing
     cryptography     license verification
     faster-whisper   speech-to-text
-    qdrant-client    memory search
     psutil           process control (start/stop background work)
 
   Echo Bloom app files

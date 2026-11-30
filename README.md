@@ -23,7 +23,7 @@ If you've ever named your model and hit the wall where it resets every conversat
 
 - **Dashboard** — live cluster health, all your AI entities in one view
 - **Per-Kin chat** — streaming conversation with memory context injected automatically
-- **The Vault** — every thought, every memory, searchable by layer, author, or meaning (semantic search via Qdrant)
+- **The Vault** — every thought, every memory, searchable by layer, author, or meaning (search by meaning runs on your own machine through Ollama; no extra server)
 - **Wander Roundtable** — your AI thinks autonomously while you're away; comes back to talk about what it found
 - **Bedtime ritual** — nightly reflection, emailed to you; morning wake-up on a schedule
 - **Naming ritual** — a real conversation with your AI to decide who they are before they start
@@ -99,7 +99,7 @@ What does leave the machine, and when:
 
 - **Backend:** FastAPI + Uvicorn
 - **Inference:** Ollama (any model)
-- **Memory:** SQLite vault + Qdrant vector search (optional)
+- **Memory:** SQLite vault; search by meaning uses Ollama embeddings, no separate database server
 - **Auth:** bcrypt, server-side sessions, rate-limited login
 - **Scheduler:** systemd user services (bedtime, morning, wander, pulse, reflect)
 

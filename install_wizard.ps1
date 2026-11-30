@@ -312,7 +312,7 @@ $pg2_items = @(
     'Ollama  —  local AI inference engine',
     'ffmpeg  —  voice features',
     'fastapi  uvicorn  bcrypt  cryptography',
-    'faster-whisper  piper-tts  qdrant-client  aiohttp',
+    'faster-whisper  piper-tts  aiohttp',
     'A voice model  —  so your Kin can speak',
     "App files  →  %LOCALAPPDATA%\EchoBloom\",
     'Windows Scheduled Task  (auto-start at login)',
