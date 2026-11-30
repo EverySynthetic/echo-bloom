@@ -14,7 +14,7 @@ VERSION = "1.3.6.5"
 # without handing anyone a working recipe before every install has had a
 # chance to update.
 CHANGELOG = [
-    ("1.3.6.5", "Windows: Echo Bloom now answers on this computer only (reach it from your phone with the free Cloudflare link the installer offers); the installer sets up your Kin's voice properly and tells you if it can't; a blank \"update available\" bar no longer shows on a fresh install"),
+    ("1.3.6.5", "Windows, Mac and Linux: Echo Bloom now answers on this computer only (reach it from your phone with the free Cloudflare link the installer offers; existing Mac and Linux installs stay as they are until you run the installer with --local-only); the installer sets up your Kin's voice properly and tells you if it can't; a blank \"update available\" bar no longer shows on a fresh install"),
     ("1.3.6.4", "privacy: the update check no longer sends your license key; fonts load from your own machine instead of Google; new WANDERING settings let you turn off your Kin's web reading and choose which folders they read"),
     ("1.3.6.3", "security patches"),
     ("1.3.6.2", "privacy: what your Kin said to you in private stays out of the roundtable; stopping the Kin no longer waits for a whole roundtable to finish"),

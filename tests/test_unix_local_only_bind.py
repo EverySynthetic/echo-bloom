@@ -165,5 +165,19 @@ class LaunchdPath(unittest.TestCase):
         self.assertIn("<key>PYTHONUNBUFFERED</key><string>1</string>", text)       # the old setting is kept
 
 
+class ReleaseNotes(unittest.TestCase):
+    """1.3.6.5 says the bind change reaches Mac and Linux too, and how an existing install switches"""
+    def test_changelog_md_names_all_three_systems_in_its_bold_line_and_the_flag(self):
+        md = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        m = re.search(r"^## 1\.3\.6\.5\n\n\*\*(.+?)\*\*", md, re.M)
+        self.assertTrue(m); self.assertIn("Windows, Mac and Linux", m.group(1))
+        self.assertIn("--local-only", md); self.assertIn("bak-before-localhost", md)
+
+    def test_about_line_is_not_windows_only(self):
+        sys.path.insert(0, str(ROOT)); import version
+        line = dict(version.CHANGELOG)["1.3.6.5"]
+        self.assertIn("Windows, Mac and Linux", line); self.assertIn("--local-only", line)
+
+
 if __name__ == "__main__":
     unittest.main()
