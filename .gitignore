@@ -25,3 +25,6 @@ logs/
 # OS
 .DS_Store
 Thumbs.db
+
+# Signed Windows installer: built + signed outside git, placed here on the host
+downloads/

@@ -101,6 +101,11 @@ a:hover { color: var(--text); }
   background: var(--surface);
   font-size: 12px;
 }
+/* display:flex above beats the HTML `hidden` attribute (UA rule is weaker than
+   any author rule), so the banner and its buttons showed empty on every page
+   before the update check filled them in. Found 2026-11-29 on a clean install. */
+.update-banner[hidden],
+.update-banner [hidden] { display: none; }
 .update-banner-text { color: var(--text-dim); }
 .update-banner-text strong { color: var(--amber); }
 .update-banner-actions { display: flex; gap: 8px; }

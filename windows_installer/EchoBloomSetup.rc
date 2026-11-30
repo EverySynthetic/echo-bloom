@@ -1,0 +1,43 @@
+#include "resource_ids.h"
+#include "build/version_autogen.h"
+
+/* Application Icon (used by File Explorer, taskbar, and SmartScreen) */
+IDI_APPICON ICON "build/echo_bloom.ico"
+
+/* Per-user ("asInvoker") UAC & High-DPI Application Manifest (RT_MANIFEST = 24) */
+1 24 "EchoBloomSetup.manifest"
+
+/* Bundled PowerShell scripts */
+IDR_INSTALL_WIZARD_PS1  RCDATA "build/install_wizard.ps1"
+IDR_OPEN_ECHO_BLOOM_PS1 RCDATA "build/open_echo_bloom.ps1"
+IDR_UNINSTALL_PS1       RCDATA "build/uninstall.ps1"
+
+/* PE Version Information (read from version.py at build time) */
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     EB_VER_MAJOR,EB_VER_MINOR,EB_VER_PATCH,EB_VER_BUILD
+PRODUCTVERSION  EB_VER_MAJOR,EB_VER_MINOR,EB_VER_PATCH,EB_VER_BUILD
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0x0L
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "Donald Mellinger (EverySynthetic)\0"
+            VALUE "FileDescription",  "Echo Bloom Setup\0"
+            VALUE "FileVersion",      EB_VERSION_STR "\0"
+            VALUE "InternalName",     "EchoBloomSetup\0"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 Donald Mellinger (EverySynthetic)\0"
+            VALUE "OriginalFilename", "EchoBloomSetup.exe\0"
+            VALUE "ProductName",      "Echo Bloom\0"
+            VALUE "ProductVersion",   EB_VERSION_STR "\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

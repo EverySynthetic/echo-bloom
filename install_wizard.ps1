@@ -339,10 +339,15 @@ foreach ($item in $pg2_items) {
     $itm.BackColor = [System.Drawing.Color]::Transparent
     $pg2.Controls.Add($itm)
 
-    $yRow += 26
+    $yRow += 24
 }
 
-$pg2.Controls.Add((New-Lbl 'Nothing is installed system-wide. No admin rights required.' 40 292 480 22 $C_DIM $F_SM))
+# Truthful about the permission boxes (clean Win11 test, 2026-11-29): Python's
+# installer raises a Windows permission box, the voice step may raise one for a
+# Microsoft component, and Windows Firewall asks about Python when the app first
+# listens. The old line claimed nothing needed permission, which was not so. Row
+# spacing below is 24, not 26, so the last list row no longer runs into this text.
+$pg2.Controls.Add((New-Lbl 'Windows may ask your permission once or twice while this installs - choose Yes. If a Firewall box asks about Python, Cancel is fine.' 40 292 480 52 $C_DIM $F_SM))
 
 $pg2_back = New-Btn '←  BACK' 254 355 116 36 $C_BORDER $C_DIM
 $pg2_back.Add_Click({ Show-Page 1 })
@@ -456,7 +461,7 @@ $pg5 = New-Page
 $pg5.Controls.Add((New-Lbl 'REMOTE ACCESS' 40 24 480 30 $C_FG $F_TITLE))
 
 $script:pg5_body = New-Lbl `
-    "Right now your Kin only answers on this network.`n`nCloudflare gives you a free public URL - no account, ready in under a minute. Your app password still protects it." `
+    "Right now your Kin only answers on this computer.`n`nCloudflare gives you a free public URL - no account, ready in under a minute. Your app password still protects it." `
     40 64 480 90 $C_FG $F_MD
 $pg5.Controls.Add($script:pg5_body)
 
@@ -839,6 +844,111 @@ function Start-InstallWorker {
                         [System.Environment]::GetEnvironmentVariable('PATH', 'User')
         }
 
+        # >>> EB-TESTABLE: launcher outcome (tests/test_wizard_launcher_outcome.py runs this block under pwsh)
+        # What step 5 reports. A standard account cannot register the scheduled
+        # task ("Access is denied"); the wizard then falls back to a Startup-folder
+        # shortcut and starts the server for this session. That is a working
+        # install, so it is a pass with a plain note, not the red X it used to
+        # get (clean Win11 test, 2026-11-29: working install, "1 step did not
+        # complete"). The X is for the case where neither launcher exists.
+        function Get-EbLauncherOutcome {
+            param([bool]$TaskRegistered, [bool]$StartupShortcutOk)
+            if ($TaskRegistered) {
+                return @{ State = 'done'; Detail = 'Scheduled task registered. Shortcuts created.' }
+            }
+            if ($StartupShortcutOk) {
+                return @{ State = 'done'; Detail = 'Starts when you sign in (Windows kept the scheduled task for admins, so a Startup shortcut does the same job). Shortcuts created.' }
+            }
+            return @{ State = 'warn'; Detail = 'Echo Bloom will not start by itself when you sign in on this account. Open it from the Start Menu.' }
+        }
+        # <<< EB-TESTABLE: launcher outcome
+
+        # >>> EB-TESTABLE: voice setup (tests/test_wizard_voice_setup.py runs this block under pwsh with a stub runner)
+        # Clean Win11 test, 2026-11-29: the voice download exited 1 and step 4
+        # still showed a green tick, so the Kin installed mute and nobody was
+        # told. Two separate causes, both reproduced and fixed by hand in the VM:
+        #   1. piper (and faster-whisper) import onnxruntime, which needs the
+        #      Microsoft Visual C++ runtime. A clean Windows does not have it.
+        #      "DLL load failed ... module could not be found".
+        #   2. After that, piper.download_voices failed with CERTIFICATE_VERIFY_FAILED
+        #      (Python's urllib on a clean Windows trust store; pip is fine because
+        #      it bundles certifi). Pointing SSL_CERT_FILE at certifi's bundle for
+        #      that one call fixed it.
+        # Anything native goes through Invoke-EbNative so a test can stand in for it.
+        function Invoke-EbNative {
+            param([string]$Exe, [string[]]$ArgList = @(), [hashtable]$EnvVars = @{})
+            if ($script:EbRun) { return (& $script:EbRun $Exe $ArgList $EnvVars) }
+            $saved = @{}
+            foreach ($k in $EnvVars.Keys) {
+                $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+                [Environment]::SetEnvironmentVariable($k, $EnvVars[$k], 'Process')
+            }
+            $eap = $ErrorActionPreference
+            try {
+                # Windows PowerShell 5.1 turns a native command's stderr into a
+                # terminating error under 'Stop'; the exit code is what we want.
+                $ErrorActionPreference = 'Continue'
+                $out = & $Exe @ArgList 2>&1
+                return [pscustomobject]@{ Exit = $LASTEXITCODE; Output = ($out | Out-String) }
+            } catch {
+                return [pscustomobject]@{ Exit = 1; Output = $_.Exception.Message }
+            } finally {
+                $ErrorActionPreference = $eap
+                foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
+            }
+        }
+
+        function Test-EbVoiceFile {
+            param([string]$VoiceDir)
+            [bool](Get-ChildItem -Path $VoiceDir -Filter *.onnx -ErrorAction SilentlyContinue)
+        }
+
+        function Install-EbVoice {
+            param([string]$Python, [string]$VoiceDir, [scriptblock]$Say = { param($m) })
+            $log = New-Object System.Collections.ArrayList
+            $textOnly = 'Your Kin will answer in text only until a voice is installed.'
+            if (-not (Test-Path $VoiceDir)) { New-Item -ItemType Directory -Path $VoiceDir -Force | Out-Null }
+            if (Test-EbVoiceFile $VoiceDir) {
+                return [pscustomobject]@{ State = 'done'; Detail = 'Voice already installed.'; Log = @('voice: already present') }
+            }
+
+            # 1. Can the voice engine load at all?
+            $imp = Invoke-EbNative $Python @('-c', 'import onnxruntime')
+            if ($imp.Exit -ne 0) {
+                [void]$log.Add("voice: onnxruntime import failed (exit $($imp.Exit)): $(([string]$imp.Output).Trim())")
+                & $Say 'Voice needs a Microsoft component: choose Yes.'
+                $wg = Invoke-EbNative 'winget' @('install', '--id', 'Microsoft.VCRedist.2015+.x64', '-e', '--silent',
+                                                  '--accept-package-agreements', '--accept-source-agreements')
+                [void]$log.Add("voice: winget VCRedist exit=$($wg.Exit)")
+                # winget's exit code is not trusted either way (already-installed
+                # and declined both come back non-zero); ask the engine again.
+                $imp = Invoke-EbNative $Python @('-c', 'import onnxruntime')
+                if ($imp.Exit -ne 0) {
+                    [void]$log.Add('voice: onnxruntime still does not load after the VC++ runtime step')
+                    return [pscustomobject]@{ State = 'warn'; Log = $log
+                        Detail = "Voice could not be set up: Windows is missing the Microsoft Visual C++ runtime. $textOnly To add it, install it from https://aka.ms/vs/17/release/vc_redist.x64.exe and run this installer again." }
+                }
+            }
+
+            # 2. Download the voice, with a certificate bundle Python can trust.
+            $envVars = @{}
+            $cert = Invoke-EbNative $Python @('-c', 'import certifi; print(certifi.where())')
+            $bundle = ([string]$cert.Output -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
+            if ($cert.Exit -eq 0 -and $bundle) { $envVars['SSL_CERT_FILE'] = $bundle.Trim() }
+            else { [void]$log.Add('voice: certifi bundle not found; downloading with the system certificates') }
+
+            & $Say 'Downloading a voice (about 60MB)...'
+            $dl = Invoke-EbNative $Python @('-m', 'piper.download_voices', 'en_US-lessac-medium', '--data-dir', $VoiceDir) $envVars
+            [void]$log.Add("voice: download exit=$($dl.Exit)")
+            if ($dl.Exit -ne 0 -or -not (Test-EbVoiceFile $VoiceDir)) {
+                [void]$log.Add("voice: download output: $(([string]$dl.Output).Trim())")
+                return [pscustomobject]@{ State = 'warn'; Log = $log
+                    Detail = "The voice download did not finish. $textOnly Run this installer again when you are online." }
+            }
+            return [pscustomobject]@{ State = 'done'; Detail = 'Voice installed.'; Log = $log }
+        }
+        # <<< EB-TESTABLE: voice setup
+
         function Get-Python {
             foreach ($cmd in @('python', 'python3', 'py')) {
                 try {
@@ -863,7 +973,7 @@ function Start-InstallWorker {
             $python = Get-Python
 
             if (-not $python) {
-                Set-StepStatus 0 'running' 'Installing Python 3.11 via winget...'
+                Set-StepStatus 0 'running' 'Installing Python 3.11... if Windows asks, choose Yes.'
                 try {
                     & winget install --id Python.Python.3.11 --silent `
                         --accept-source-agreements --accept-package-agreements 2>&1 | Out-Null
@@ -1113,19 +1223,18 @@ function Start-InstallWorker {
                 }
             }
 
-            # A voice model, or piper is installed and mute.
+            # A voice model, or piper is installed and mute. A failure here is
+            # reported (Install-EbVoice), not swallowed: the tick used to stay
+            # green while the Kin could not speak.
+            $voiceWarn = $null
             try {
-                $voiceDir = "$env:USERPROFILE\piper"
-                if (-not (Test-Path $voiceDir)) {
-                    New-Item -ItemType Directory -Path $voiceDir -Force | Out-Null
-                }
-                if (-not (Get-ChildItem -Path $voiceDir -Filter *.onnx -ErrorAction SilentlyContinue)) {
-                    Set-StepStatus 4 'running' 'Downloading a voice (about 60MB)...'
-                    & $python -m piper.download_voices en_US-lessac-medium --data-dir $voiceDir 2>&1 | Out-Null
-                    Write-WizLog "voice download exit=$LASTEXITCODE"
-                }
+                $voice = Install-EbVoice -Python $python -VoiceDir "$env:USERPROFILE\piper" `
+                            -Say { param($m) Set-StepStatus 4 'running' $m }
+                foreach ($l in $voice.Log) { Write-WizLog $l }
+                if ($voice.State -ne 'done') { $voiceWarn = $voice.Detail }
             } catch {
-                Write-WizLog "voice download failed: $($_.Exception.Message)"
+                Write-WizLog "voice setup failed: $($_.Exception.Message)"
+                $voiceWarn = 'The voice could not be set up. Your Kin will answer in text only until a voice is installed.'
             }
 
             $scriptsDst = "$env:USERPROFILE\.local\share\echo_bloom\scripts"
@@ -1142,10 +1251,14 @@ function Start-InstallWorker {
             }
 
             if ($failed.Count -gt 0) {
-                Set-StepStatus 4 'warn' "Finished (failed: $($failed -join ', '))"
+                $detail = "Finished (failed: $($failed -join ', '))"
+                if ($voiceWarn) { $detail += " $voiceWarn" }
+                Set-StepStatus 4 'warn' $detail
                 Write-WizLog "pip failures: $($failed -join ', ')"
+            } elseif ($voiceWarn) {
+                Set-StepStatus 4 'warn' $voiceWarn
             } else {
-                Set-StepStatus 4 'done' 'All packages installed.'
+                Set-StepStatus 4 'done' 'All packages and the voice installed.'
             }
             Set-Progress 78
 
@@ -1177,12 +1290,16 @@ function Start-InstallWorker {
                 # it kills the app. Hidden run, output to logs\server.log.
                 # PYTHONUTF8: redirected stdout on Windows is cp1252, and the
                 # lifecycle scripts print box-drawing characters and thoughts.
+                # --host 127.0.0.1: this computer only. Listening on every interface
+                # put the login page on the whole network (the first visitor sets the
+                # password) and is why Windows Firewall asked about Python.
+                # Don's call, 2026-11-29.
                 $logDir = "$env:USERPROFILE\.local\share\echo_bloom\logs"
                 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
                 $vbsLauncher = Join-Path $ebDir 'launch_server.vbs'
                 $vbsBody = "Set sh = CreateObject(""WScript.Shell"")`r`n" +
                            "sh.CurrentDirectory = ""$appDir""`r`n" +
-                           "rc = sh.Run(""cmd /c set PYTHONUTF8=1&& """"$pyFull"""" -m uvicorn main:app --host 0.0.0.0 --port 8090 >> """"$logDir\server.log"""" 2>&1"", 0, True)`r`n" +
+                           "rc = sh.Run(""cmd /c set PYTHONUTF8=1&& """"$pyFull"""" -m uvicorn main:app --host 127.0.0.1 --port 8090 >> """"$logDir\server.log"""" 2>&1"", 0, True)`r`n" +
                            "WScript.Quit rc`r`n"
                 [System.IO.File]::WriteAllText($vbsLauncher, $vbsBody,
                     (New-Object System.Text.UTF8Encoding($false)))
@@ -1229,6 +1346,7 @@ function Start-InstallWorker {
                     Write-WizLog "Register-ScheduledTask threw: $($_.Exception.Message)"
                 }
                 $taskRegistered = [bool](Get-ScheduledTask -TaskName 'EchoBloom' -ErrorAction SilentlyContinue)
+                $startupOk = $false
 
                 if ($taskRegistered) {
                     Start-ScheduledTask -TaskName 'EchoBloom' -ErrorAction SilentlyContinue
@@ -1243,6 +1361,7 @@ function Start-InstallWorker {
                         $startupLnk.WorkingDirectory = $appDir
                         $startupLnk.Description      = 'Echo Bloom - starts the local server at logon'
                         $startupLnk.Save()
+                        $startupOk = $true
                     } catch {
                         Write-WizLog "Startup-folder fallback failed: $($_.Exception.Message)"
                     }
@@ -1326,11 +1445,8 @@ function Start-InstallWorker {
                     Write-WizLog "uninstall shortcut/registration failed: $($_.Exception.Message)"
                 }
 
-                if ($taskRegistered) {
-                    Set-StepStatus 5 'done' 'Scheduled task registered. Shortcuts created.'
-                } else {
-                    Set-StepStatus 5 'warn' 'Scheduled task was blocked on this account - using a Startup-folder launch instead. Shortcuts created.'
-                }
+                $launcher = Get-EbLauncherOutcome -TaskRegistered $taskRegistered -StartupShortcutOk $startupOk
+                Set-StepStatus 5 $launcher.State $launcher.Detail
             } catch {
                 Set-StepStatus 5 'warn' "Setup: $($_.Exception.Message)"
                 Write-WizLog "step 5 warning: $($_.Exception.Message)"

@@ -437,24 +437,104 @@ if ((Test-Path $verifier) -and (Test-Path $SCRIPTS_DIR)) {
     $script:Warned += 'lifecycle scripts unverified'
 }
 
+# >>> EB-TESTABLE: voice setup (tests/test_install_ps1_voice.py runs this block under pwsh with a stub runner;
+# the three functions must stay identical to install_wizard.ps1 -- a test checks it)
+# Clean Win11 test, 2026-11-29: the voice download exited 1 and step 4
+# still showed a green tick, so the Kin installed mute and nobody was
+# told. Two separate causes, both reproduced and fixed by hand in the VM:
+#   1. piper (and faster-whisper) import onnxruntime, which needs the
+#      Microsoft Visual C++ runtime. A clean Windows does not have it.
+#      "DLL load failed ... module could not be found".
+#   2. After that, piper.download_voices failed with CERTIFICATE_VERIFY_FAILED
+#      (Python's urllib on a clean Windows trust store; pip is fine because
+#      it bundles certifi). Pointing SSL_CERT_FILE at certifi's bundle for
+#      that one call fixed it.
+# Anything native goes through Invoke-EbNative so a test can stand in for it.
+function Invoke-EbNative {
+    param([string]$Exe, [string[]]$ArgList = @(), [hashtable]$EnvVars = @{})
+    if ($script:EbRun) { return (& $script:EbRun $Exe $ArgList $EnvVars) }
+    $saved = @{}
+    foreach ($k in $EnvVars.Keys) {
+        $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+        [Environment]::SetEnvironmentVariable($k, $EnvVars[$k], 'Process')
+    }
+    $eap = $ErrorActionPreference
+    try {
+        # Windows PowerShell 5.1 turns a native command's stderr into a
+        # terminating error under 'Stop'; the exit code is what we want.
+        $ErrorActionPreference = 'Continue'
+        $out = & $Exe @ArgList 2>&1
+        return [pscustomobject]@{ Exit = $LASTEXITCODE; Output = ($out | Out-String) }
+    } catch {
+        return [pscustomobject]@{ Exit = 1; Output = $_.Exception.Message }
+    } finally {
+        $ErrorActionPreference = $eap
+        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
+    }
+}
+
+function Test-EbVoiceFile {
+    param([string]$VoiceDir)
+    [bool](Get-ChildItem -Path $VoiceDir -Filter *.onnx -ErrorAction SilentlyContinue)
+}
+
+function Install-EbVoice {
+    param([string]$Python, [string]$VoiceDir, [scriptblock]$Say = { param($m) })
+    $log = New-Object System.Collections.ArrayList
+    $textOnly = 'Your Kin will answer in text only until a voice is installed.'
+    if (-not (Test-Path $VoiceDir)) { New-Item -ItemType Directory -Path $VoiceDir -Force | Out-Null }
+    if (Test-EbVoiceFile $VoiceDir) {
+        return [pscustomobject]@{ State = 'done'; Detail = 'Voice already installed.'; Log = @('voice: already present') }
+    }
+
+    # 1. Can the voice engine load at all?
+    $imp = Invoke-EbNative $Python @('-c', 'import onnxruntime')
+    if ($imp.Exit -ne 0) {
+        [void]$log.Add("voice: onnxruntime import failed (exit $($imp.Exit)): $(([string]$imp.Output).Trim())")
+        & $Say 'Voice needs a Microsoft component: choose Yes.'
+        $wg = Invoke-EbNative 'winget' @('install', '--id', 'Microsoft.VCRedist.2015+.x64', '-e', '--silent',
+                                          '--accept-package-agreements', '--accept-source-agreements')
+        [void]$log.Add("voice: winget VCRedist exit=$($wg.Exit)")
+        # winget's exit code is not trusted either way (already-installed
+        # and declined both come back non-zero); ask the engine again.
+        $imp = Invoke-EbNative $Python @('-c', 'import onnxruntime')
+        if ($imp.Exit -ne 0) {
+            [void]$log.Add('voice: onnxruntime still does not load after the VC++ runtime step')
+            return [pscustomobject]@{ State = 'warn'; Log = $log
+                Detail = "Voice could not be set up: Windows is missing the Microsoft Visual C++ runtime. $textOnly To add it, install it from https://aka.ms/vs/17/release/vc_redist.x64.exe and run this installer again." }
+        }
+    }
+
+    # 2. Download the voice, with a certificate bundle Python can trust.
+    $envVars = @{}
+    $cert = Invoke-EbNative $Python @('-c', 'import certifi; print(certifi.where())')
+    $bundle = ([string]$cert.Output -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
+    if ($cert.Exit -eq 0 -and $bundle) { $envVars['SSL_CERT_FILE'] = $bundle.Trim() }
+    else { [void]$log.Add('voice: certifi bundle not found; downloading with the system certificates') }
+
+    & $Say 'Downloading a voice (about 60MB)...'
+    $dl = Invoke-EbNative $Python @('-m', 'piper.download_voices', 'en_US-lessac-medium', '--data-dir', $VoiceDir) $envVars
+    [void]$log.Add("voice: download exit=$($dl.Exit)")
+    if ($dl.Exit -ne 0 -or -not (Test-EbVoiceFile $VoiceDir)) {
+        [void]$log.Add("voice: download output: $(([string]$dl.Output).Trim())")
+        return [pscustomobject]@{ State = 'warn'; Log = $log
+            Detail = "The voice download did not finish. $textOnly Run this installer again when you are online." }
+    }
+    return [pscustomobject]@{ State = 'done'; Detail = 'Voice installed.'; Log = $log }
+}
+# <<< EB-TESTABLE: voice setup
+
 # ── Voice model ───────────────────────────────────────────────────────────────
 # piper has no voice of its own; without a model file speech output is silent.
-$voiceDir = "$env:USERPROFILE\piper"
-if (-not (Test-Path $voiceDir)) { New-Item -ItemType Directory -Path $voiceDir -Force | Out-Null }
-if (-not (Get-ChildItem -Path $voiceDir -Filter *.onnx -ErrorAction SilentlyContinue)) {
-    Write-Step "Downloading a voice (about 60MB)..."
-    try {
-        & $PYTHON -m piper.download_voices en_US-lessac-medium --data-dir $voiceDir 2>&1 | Out-Null
-        if (Get-ChildItem -Path $voiceDir -Filter *.onnx -ErrorAction SilentlyContinue) {
-            Write-Step "Voice: en_US-lessac-medium" 'Green'
-        } else {
-            Write-Step "Voice: not installed — add one from the app's voice dropdown" 'Yellow'
-        }
-    } catch {
-        Write-Step "Voice: not installed — add one from the app's voice dropdown" 'Yellow'
-    }
+# Same steps as the Windows wizard: engine check (Visual C++ runtime), certifi
+# bundle for the download, and a warning -- never a quiet pass -- on failure.
+$voice = Install-EbVoice -Python $PYTHON -VoiceDir "$env:USERPROFILE\piper" -Say { param($m) Write-Step $m }
+foreach ($l in $voice.Log) { Add-Content -Path $LOG_FILE -Value "[voice] $l" -ErrorAction SilentlyContinue }
+if ($voice.State -eq 'done') {
+    Write-Step "Voice: $($voice.Detail)" 'Green'
 } else {
-    Write-Step "Voice: already installed" 'Green'
+    Write-Step "Voice: $($voice.Detail)" 'Yellow'
+    $script:Warned += 'voice (Kin will answer in text only)'
 }
 
 # ── Default config ────────────────────────────────────────────────────────────
@@ -505,7 +585,7 @@ set PYTHONUTF8=1
 title Echo Bloom
 cd /d "$APP_DIR"
 echo Starting Echo Bloom on http://localhost:8090 ...
-$PYTHON -m uvicorn main:app --host 0.0.0.0 --port 8090
+$PYTHON -m uvicorn main:app --host 127.0.0.1 --port 8090
 pause
 "@
 [System.IO.File]::WriteAllText($LAUNCHER, $bat, (New-Object System.Text.UTF8Encoding($false)))
@@ -543,7 +623,7 @@ try {
     $VBS = "$INSTALL_DIR\launch_server.vbs"
     $vbsBody = "Set sh = CreateObject(""WScript.Shell"")`r`n" +
                "sh.CurrentDirectory = ""$APP_DIR""`r`n" +
-               "rc = sh.Run(""cmd /c set PYTHONUTF8=1&& """"$PYTHON"""" -m uvicorn main:app --host 0.0.0.0 --port 8090 >> """"$logDir\server.log"""" 2>&1"", 0, True)`r`n" +
+               "rc = sh.Run(""cmd /c set PYTHONUTF8=1&& """"$PYTHON"""" -m uvicorn main:app --host 127.0.0.1 --port 8090 >> """"$logDir\server.log"""" 2>&1"", 0, True)`r`n" +
                "WScript.Quit rc`r`n"
     [System.IO.File]::WriteAllText($VBS, $vbsBody, (New-Object System.Text.UTF8Encoding($false)))
     $action    = New-ScheduledTaskAction -Execute 'wscript.exe' `
