@@ -921,9 +921,10 @@ launchctl_load() {
 }
 
 # The app listens on this computer only (127.0.0.1). It used to listen on every network
-# interface, so anyone on the same Wi-Fi could open the login page, and on a fresh install
-# the first visitor sets the password. Phones and other devices reach it through the
-# Cloudflare or Tailscale choices below, which both connect to localhost.
+# interface, so anyone on the same Wi-Fi could open the login page. (Setting the first
+# password from another machine already needs the setup code, so this is hardening.)
+# Phones and other devices reach it through the Cloudflare or Tailscale choices below,
+# which both connect to localhost.
 install_service() {
     if [[ "$IS_MACOS" == "true" ]]; then
         mkdir -p "$LAUNCHD_DIR" "$LAUNCHD_LOG_DIR"
