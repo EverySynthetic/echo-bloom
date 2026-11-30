@@ -59,5 +59,17 @@ class FirstScreens(unittest.TestCase):
         self.assertIn(".about-values", (ROOT / "static/style.css").read_text(encoding="utf-8"))
 
 
+class PromisesAndSlogans(unittest.TestCase):
+    """Nothing in the product keeps "the price is not going up"; and the second slogan is mission voice."""
+    def test_no_page_promises_the_price_will_not_rise(self):
+        for rel in ("templates/install.html", "templates/license.html"):
+            self.assertNotIn("price is not going up", text(rel), rel)
+            self.assertIn("once, no subscription", text(rel), rel)
+
+    def test_the_remember_slogan_moved_from_the_install_card_to_about(self):
+        self.assertNotIn("We build to remember what we need to forget", text("templates/install.html"))
+        self.assertIn("We build to remember what we need to forget", text("templates/about.html"))
+
+
 if __name__ == "__main__":
     unittest.main()
