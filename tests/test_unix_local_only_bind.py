@@ -135,5 +135,35 @@ class Migration(unittest.TestCase):
         self.assertTrue((plist.parent / "com.example.app.plist.bak-before-localhost").exists())
 
 
+class LaunchdPath(unittest.TestCase):
+    """Mac, found by reading install.sh (2026-11-30): launchd starts an agent with only
+    /usr/bin:/bin:/usr/sbin:/sbin, so ollama and Homebrew tools were not found when the app or a
+    Kin job spawned them. Every plist now sets PATH."""
+    WANT = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+    def test_the_path_constant(self):
+        self.assertIn('LAUNCHD_PATH="' + self.WANT + '"', INSTALL)
+
+    def test_every_plist_environment_block_sets_it(self):
+        blocks = re.findall(r"<key>EnvironmentVariables</key>\n\s*<dict>(.*?)</dict>", INSTALL, re.S)
+        self.assertEqual(len(blocks), 4)                       # app, continuous agents, bedtime, reflect
+        for b in blocks:
+            self.assertIn("<key>PATH</key><string>${LAUNCHD_PATH}</string>", b)
+
+    def test_the_app_plist_as_written_has_the_path_and_homebrew_first(self):
+        d = Path(tempfile.mkdtemp(prefix="eb_plist_")); self.addCleanup(shutil.rmtree, d, True)
+        script = (
+            "ok(){ :; }; warn(){ :; }; info(){ :; }\n"
+            f"IS_MACOS=true; LAUNCHD_DIR='{d}'; LAUNCHD_LOG_DIR='{d}/logs'; LAUNCHD_PREFIX=com.example; PORT=8090; APP_DIR=/x\n"
+            + re.search(r"^LAUNCHD_PATH=.*$", INSTALL, re.M).group(0) + "\n"
+            "_real_python(){ echo /usr/bin/python3; }; launchctl_load(){ return 0; }\n"
+            + function_body(INSTALL, "install_service") + "\ninstall_service\n")
+        r = subprocess.run(["bash", "-c", script, "install.sh"], capture_output=True, text=True, env=dict(os.environ, PATH="/usr/bin:/bin"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = (d / "com.example.app.plist").read_text()
+        self.assertIn("<key>PATH</key><string>" + self.WANT + "</string>", text)
+        self.assertIn("<key>PYTHONUNBUFFERED</key><string>1</string>", text)       # the old setting is kept
+
+
 if __name__ == "__main__":
     unittest.main()

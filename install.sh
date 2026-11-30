@@ -899,6 +899,10 @@ pull_vendor_kin_diary() {
 LAUNCHD_PREFIX="com.everysynthetic.echobloom"
 LAUNCHD_DIR="$HOME/Library/LaunchAgents"
 LAUNCHD_LOG_DIR="$HOME/Library/Logs/EchoBloom"
+# launchd starts agents with only /usr/bin:/bin:/usr/sbin:/sbin, so ollama (the Ollama app links it
+# into /usr/local/bin) and Homebrew tools (/opt/homebrew/bin on Apple Silicon) were not found when
+# the app or a Kin job started them. Every plist below sets this PATH.
+LAUNCHD_PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 # launchd does not inherit Homebrew PATH. Prefer a python that can
 # actually import, not the first `python3` on PATH (often the Xcode stub).
@@ -945,7 +949,7 @@ install_service() {
         <string>--port</string><string>${PORT}</string>
     </array>
     <key>EnvironmentVariables</key>
-    <dict><key>PYTHONUNBUFFERED</key><string>1</string></dict>
+    <dict><key>PYTHONUNBUFFERED</key><string>1</string><key>PATH</key><string>${LAUNCHD_PATH}</string></dict>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key>
     <dict><key>SuccessfulExit</key><false/></dict>
@@ -1184,7 +1188,7 @@ deploy_scripts_macos() {
         <string>${scripts_dst}/${script}</string>
 $(printf '%b' "$args_xml")    </array>
     <key>EnvironmentVariables</key>
-    <dict><key>PYTHONUNBUFFERED</key><string>1</string></dict>
+    <dict><key>PYTHONUNBUFFERED</key><string>1</string><key>PATH</key><string>${LAUNCHD_PATH}</string></dict>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
     <key>ThrottleInterval</key><integer>${throttle}</integer>
@@ -1222,7 +1226,7 @@ PLIST
         <string>--no-shutdown</string>
     </array>
     <key>EnvironmentVariables</key>
-    <dict><key>PYTHONUNBUFFERED</key><string>1</string></dict>
+    <dict><key>PYTHONUNBUFFERED</key><string>1</string><key>PATH</key><string>${LAUNCHD_PATH}</string></dict>
     <key>StartCalendarInterval</key>
     <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>30</integer></dict>
     <key>StandardOutPath</key><string>${LAUNCHD_LOG_DIR}/bedtime.log</string>
@@ -1251,7 +1255,7 @@ PLIST
         <string>--once</string>
     </array>
     <key>EnvironmentVariables</key>
-    <dict><key>PYTHONUNBUFFERED</key><string>1</string></dict>
+    <dict><key>PYTHONUNBUFFERED</key><string>1</string><key>PATH</key><string>${LAUNCHD_PATH}</string></dict>
     <key>StartInterval</key><integer>10800</integer>
     <key>StandardOutPath</key><string>${LAUNCHD_LOG_DIR}/reflect.log</string>
     <key>StandardErrorPath</key><string>${LAUNCHD_LOG_DIR}/reflect.log</string>
