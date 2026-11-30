@@ -3158,6 +3158,23 @@ async def _ollama_on_this_machine() -> bool:
         return False
 
 
+@app.get("/selfcheck", response_class=HTMLResponse)
+async def selfcheck_page(request: Request, _=Depends(require_auth)):
+    return templates.TemplateResponse(request, "selfcheck.html", {})
+
+
+@app.get("/api/selfcheck")
+async def api_selfcheck(_=Depends(require_auth)):
+    """The first-ten-minutes checklist: five lines, green or a plain fix. See selfcheck.py."""
+    import selfcheck
+    import report
+    config = cl.load_kin_config_raw()
+    g = await selfcheck.gather(config, piper_command=_piper_command(), voice_file=_find_piper_voice(),
+                               vault_url=_vault_url())
+    rows = selfcheck.evaluate(g)
+    return {"checks": rows, "counts": selfcheck.counts(rows), "text": report._redact(selfcheck.summary(rows))}
+
+
 @app.get("/onboard", response_class=HTMLResponse)
 async def onboard_page(request: Request, step: Optional[int] = None, _=Depends(require_auth)):
     config = cl.load_kin_config_raw()

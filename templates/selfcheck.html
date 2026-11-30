@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Self-check — Echo Bloom{% endblock %}
+
+{% block content %}
+<div class="selfcheck-page">
+  <div class="onboard-title">SELF-CHECK</div>
+  <div class="onboard-desc">
+    Five things that have to be in place for Echo Bloom to work. Each line is green, or tells you
+    what to do next. Nothing here reads your conversations or your memories.
+  </div>
+
+  <div id="sc-list" class="selfcheck-list"><div class="selfcheck-row selfcheck-row--wait">checking…</div></div>
+
+  <div class="selfcheck-actions">
+    <button class="onboard-btn" id="sc-again" onclick="runCheck()">CHECK AGAIN</button>
+    <button class="onboard-btn onboard-btn-add" id="sc-copy" onclick="copyDiagnostics()">COPY DIAGNOSTICS</button>
+    <span class="onboard-status" id="sc-status"></span>
+  </div>
+
+  <div class="onboard-desc" style="margin-top:18px">
+    <strong>Copy diagnostics</strong> puts this checklist and the same problem report the
+    Report button builds (version, system, the end of the log files) on your clipboard, so you can
+    paste it into an email to don@everysynthetic.org. Keys and passwords are removed first. Read it
+    below before you send it; nothing is sent from this page.
+  </div>
+  <textarea class="onboard-input selfcheck-text" id="sc-text" readonly rows="14" placeholder="Press COPY DIAGNOSTICS to see exactly what will be copied."></textarea>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const MARK = {ok: '●', fix: '○', unknown: '◌'};
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+
+async function runCheck() {
+  const list = document.getElementById('sc-list');
+  document.getElementById('sc-again').disabled = true;
+  try {
+    const d = await ebFetch('/api/selfcheck');
+    list.innerHTML = d.checks.map(c => `
+      <div class="selfcheck-row selfcheck-row--${c.status}">
+        <span class="selfcheck-dot">${MARK[c.status] || '◌'}</span>
+        <span class="selfcheck-body">
+          <span class="selfcheck-label">${esc(c.label)}</span>
+          <span class="selfcheck-detail">${esc(c.detail)}</span>
+          ${c.fix ? `<span class="selfcheck-fix">${esc(c.fix)}</span>` : ''}
+        </span>
+      </div>`).join('');
+  } catch (e) {
+    list.innerHTML = `<div class="selfcheck-row selfcheck-row--fix"><span class="selfcheck-dot">○</span><span class="selfcheck-body"><span class="selfcheck-label">The check could not run</span><span class="selfcheck-detail">${esc(e.message)}</span></span></div>`;
+  }
+  document.getElementById('sc-again').disabled = false;
+}
+
+async function copyDiagnostics() {
+  const status = document.getElementById('sc-status');
+  status.textContent = 'gathering…'; status.style.color = 'var(--text-dim)';
+  let text = '';
+  try {
+    const sc = await ebFetch('/api/selfcheck');
+    text = sc.text + '\n\n';
+    const rp = await ebFetch('/api/report/preview');
+    text += rp.ok ? rp.preview : '(the problem report could not be built: ' + (rp.error || 'unknown') + ')';
+  } catch (e) {
+    status.textContent = 'could not gather: ' + e.message; status.style.color = 'var(--red)'; return;
+  }
+  const box = document.getElementById('sc-text');
+  box.value = text;
+  try {
+    await navigator.clipboard.writeText(text);
+    status.textContent = 'copied'; status.style.color = 'var(--green)';
+  } catch (e) {
+    box.focus(); box.select();
+    status.textContent = 'could not copy automatically; the text is selected, press Ctrl+C'; status.style.color = 'var(--text-dim)';
+  }
+}
+
+runCheck();
+</script>
+{% endblock %}
