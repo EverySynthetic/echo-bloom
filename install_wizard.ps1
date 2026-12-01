@@ -1171,7 +1171,15 @@ function Start-InstallWorker {
                             New-Item -ItemType Directory -Path $scriptsDst -Force | Out-Null
                         }
                         Copy-Item "$scriptsSrc\*" $scriptsDst -Recurse -Force
-                        Write-ProductLine -DataDir (Get-EchoBloomDataDir) -Line echo
+                        # Mark this data dir as Echo Bloom's. Inline on purpose: this block runs in the
+                        # install worker's OWN runspace, which cannot see the guard functions defined at
+                        # script scope above (found on the Win11 VM with r5, 2026-12-01: the call threw,
+                        # skipped the kin_presence.py/license.py copy and failed verify_deploy). Its own
+                        # try, so a failure here can never abort the copy below.
+                        try {
+                            $plDir = if ($env:ECHO_BLOOM_DATA_DIR -and $env:ECHO_BLOOM_DATA_DIR.Trim()) { $env:ECHO_BLOOM_DATA_DIR.Trim() } else { "$env:USERPROFILE\.local\share\echo_bloom" }
+                            Set-Content -LiteralPath (Join-Path $plDir 'PRODUCT_LINE') -Value 'echo' -Encoding ascii -ErrorAction Stop
+                        } catch { Write-WizLog "PRODUCT_LINE not written: $($_.Exception.Message)" }
                         # kin_presence.py and license.py live beside main.py, not
                         # in scripts/. Unix installers copy them; Windows did
                         # not. 1.2.4's licence gate is `import license` from the
