@@ -73,7 +73,7 @@ class Migration(unittest.TestCase):
     def setUp(self):
         self.b = Box(); self.addCleanup(self.b.cleanup)
         self.unit = self.b.home / ".config/systemd/user/echo_bloom.service"
-        self.unit.parent.mkdir(parents=True)
+        self.unit.parent.mkdir(parents=True, exist_ok=True)
 
     def test_update_does_not_change_the_bind_but_says_so_and_how(self):
         self.unit.write_text(self.UNIT); self.b.release()

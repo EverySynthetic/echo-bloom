@@ -115,7 +115,7 @@ class NamingGetsTheModelToItself(unittest.TestCase):
                              f"{unit} is started in deploy_scripts, before naming")
         # A re-run stops the old install's wander before the ritual.
         self.assertRegex(deploy, r"systemctl --user stop +echo_bloom_wander")
-        naming = SRC.index('\nrun_naming_ritual "$SELECTED_MODEL"')
+        naming = SRC.index('\nseed_config "$SELECTED_MODEL"')
         for unit in self.MODEL_USERS:
             starts = self._starts(SRC, unit)
             self.assertTrue(starts, f"{unit} is never started")
@@ -205,7 +205,7 @@ launchctl() {{
                       "re-run must unload reflect (StartInterval would fire on a leftover load)")
 
     def test_model_users_are_started_only_after_naming(self):
-        naming = SRC.index('\nrun_naming_ritual "$SELECTED_MODEL"')
+        naming = SRC.index('\nseed_config "$SELECTED_MODEL"')
         after = SRC[naming:]
         deploy = fn("deploy_scripts_macos")
         # deploy writes plists and loads only vault/pulse.

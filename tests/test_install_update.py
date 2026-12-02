@@ -31,7 +31,10 @@ class Box:
         else:
             sh("git", "clone", "-q", str(self.origin), str(self.home / "echo_bloom"))
         if existing:
+            # a FINISHED install: the app, its service, and an AI's settings. (A folder alone is not an install.)
             (self.home / ".config/kin_app").mkdir(parents=True); (self.home / ".config/kin_app/config.json").write_text("{}")
+            (self.home / ".config/kin_app/kin_config.json").write_text('{"kin": [{"name": "Ada", "model": "m"}]}')
+            (self.home / ".config/systemd/user").mkdir(parents=True); (self.home / ".config/systemd/user/echo_bloom.service").write_text("[Service]\n")
         self._stubs()
         self.script = self.home / "echo-bloom-install.sh"           # where a real user has it (outside the app folder)
         shutil.copy(INSTALL, self.script)

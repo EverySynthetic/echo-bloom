@@ -154,12 +154,30 @@ tty_out() {
     printf "$@" > /dev/tty
 }
 
+# ── Asking questions when the script itself is the input ──────────────────────
+# `curl ... | bash` makes stdin the SCRIPT, so a bare `read` swallows the next lines of the installer (or hangs), and
+# whiptail takes its keys from the pipe. Questions are read from the terminal (/dev/tty) when there is one. When there
+# is none (cron, ssh without a terminal, a pipe with no tty) nothing is asked: the default is taken and said plainly.
+# When stdin is already a terminal (run as `bash install.sh`) it is used; when it is a pipe, /dev/tty is.
+_tty_ok() { [ -t 0 ] || { [ -r /dev/tty ] && [ -w /dev/tty ] && ( : </dev/tty ) 2>/dev/null; }; }
+_tty_src() { if [ -t 0 ]; then echo /dev/stdin; else echo /dev/tty; fi; }
+
+_ask() {   # _ask VAR "prompt"   -> VAR gets the answer, or "" (the caller's own default) when there is no terminal
+    local __var=$1 __prompt=$2 __ans=""
+    if _tty_ok; then
+        IFS= read -rp "$__prompt" __ans <"$(_tty_src)" || __ans=""
+    else
+        printf '%s(no terminal to ask on: taking the default)\n' "$__prompt" >&2
+    fi
+    printf -v "$__var" '%s' "$__ans"
+}
+
 # ── Check for whiptail, fall back to plain numbered list ─────────────────────
 # TERM=dumb is what non-interactive shells and some CI/SSH setups report;
 # whiptail on it renders unusable garbage.
 HAS_WHIPTAIL=false
 command -v whiptail &>/dev/null && [[ -n "${TERM:-}" ]] && [[ "${TERM}" != "dumb" ]] \
-    && $REAL_TTY && HAS_WHIPTAIL=true
+    && $REAL_TTY && _tty_ok && HAS_WHIPTAIL=true
 
 # ── Detect VRAM ───────────────────────────────────────────────────────────────
 # Echoes three numbers: "<total GB> <card count> <largest single card GB>".
@@ -447,7 +465,7 @@ pick_model_whiptail() {
             --menu "$msg" \
             22 82 10 \
             "${menu_args[@]}" \
-            3>&1 1>/dev/tty 2>&3) || return 1
+            3>&1 1>/dev/tty 2>&3 <"$(_tty_src)") || return 1
 
         if [[ "$choice" == "X" ]]; then
             in_overflow=true
@@ -468,6 +486,12 @@ pick_model_plain() {
     local vram=$1
     local ram=$2
     local in_overflow=false
+
+    if ! _tty_ok; then
+        SELECTED_MODEL="${MODEL_IDS[0]}"
+        info "No terminal to ask on, so ${SELECTED_MODEL} was chosen for you. You can change the model later in Echo Bloom."
+        return 0
+    fi
 
     build_overflow_model_menu "$vram"
 
@@ -504,7 +528,7 @@ pick_model_plain() {
 
         echo
         while true; do
-            read -rp "  Enter number (or X): " choice
+            _ask choice "  Enter number (or X): "
             if [[ "${choice,,}" == "x" ]] && ! $in_overflow && [[ ${#OVERFLOW_IDS[@]} -gt 0 ]]; then
                 in_overflow=true
                 break
@@ -613,7 +637,7 @@ preflight() {
         $need_ollama || exit 1
     fi
 
-    read -rp "  Install missing dependencies now? [Y/n] " yn
+    _ask yn "  Install missing dependencies now? [Y/n] "
     [[ "${yn:-Y}" =~ ^[Nn] ]] && die "Install the items above and re-run."
     echo
 
@@ -824,17 +848,17 @@ REQEOF
             ok "pip bootstrapped via ensurepip."
             pip_cmd="python3 -m pip"
         elif command -v pacman &>/dev/null; then
-            read -rp "  pip is not installed. Install python-pip now? [Y/n] " _yn
+            _ask _yn "  pip is not installed. Install python-pip now? [Y/n] "
             [[ "${_yn:-Y}" =~ ^[Nn] ]] && die "pip required. Install with: sudo pacman -S python-pip"
             sudo pacman -S --noconfirm python-pip || die "pacman install failed."
             pip_cmd="pip3"
         elif command -v apt-get &>/dev/null; then
-            read -rp "  pip is not installed. Install python3-pip now? [Y/n] " _yn
+            _ask _yn "  pip is not installed. Install python3-pip now? [Y/n] "
             [[ "${_yn:-Y}" =~ ^[Nn] ]] && die "pip required. Install with: sudo apt install python3-pip"
             sudo apt-get install -y python3-pip || die "apt install failed."
             pip_cmd="pip3"
         elif command -v dnf &>/dev/null; then
-            read -rp "  pip is not installed. Install python3-pip now? [Y/n] " _yn
+            _ask _yn "  pip is not installed. Install python3-pip now? [Y/n] "
             [[ "${_yn:-Y}" =~ ^[Nn] ]] && die "pip required. Install with: sudo dnf install python3-pip"
             sudo dnf install -y python3-pip || die "dnf install failed."
             pip_cmd="pip3"
@@ -1130,25 +1154,14 @@ run_naming_ritual() {
 }
 
 _naming_manual() {
+    # What a new install asks about its AI: a name, nothing else. (The naming ritual is an Extra and is off for new
+    # installs; the pronoun can be set later in Echo Bloom. With no terminal the default is taken and said.)
     echo
     echo -e "${BOLD}  Let's set up your AI.${NC}"
     echo
-    read -rp "  What do you want to call your AI? [Companion]: " RITUAL_NAME
+    _ask RITUAL_NAME "  What do you want to call your AI? [Companion]: "
     RITUAL_NAME="${RITUAL_NAME:-Companion}"
-    echo
-    echo "  Pronoun:"
-    echo "    1) they/them  (default)"
-    echo "    2) he/him"
-    echo "    3) she/her"
-    echo "    4) it/its"
-    echo
-    read -rp "  Enter 1-4 [1]: " _pron
-    case "${_pron:-1}" in
-        2) RITUAL_PRONOUN="he"   ;;
-        3) RITUAL_PRONOUN="she"  ;;
-        4) RITUAL_PRONOUN="it"   ;;
-        *) RITUAL_PRONOUN="they" ;;
-    esac
+    RITUAL_PRONOUN="${RITUAL_PRONOUN:-they}"
     ok "Welcome, ${RITUAL_NAME}."
 }
 
@@ -1663,7 +1676,7 @@ PYEOF
 
         echo
         warn "An AI already exists here, thinking with ${_cur_model}."
-        read -rp "  Switch it to ${model}? [y/N] " _switch
+        _ask _switch "  Switch it to ${model}? [y/N] "
         if [[ ! "${_switch:-N}" =~ ^[Yy] ]]; then
             ok "Left as-is — still on ${_cur_model}."
             return
@@ -1801,7 +1814,7 @@ setup_remote_access() {
             "1" "Cloudflare  — Instant public URL. No account needed. Ready in 30 sec." \
             "2" "Tailscale   — Private. Your devices only, no public URL." \
             "3" "Skip        — Set this up later." \
-            3>&1 1>/dev/tty 2>&3) || choice="3"
+            3>&1 1>/dev/tty 2>&3 <"$(_tty_src)") || choice="3"
     else
         echo "  How do you want to reach your AI from anywhere?"
         echo
@@ -1809,7 +1822,7 @@ setup_remote_access() {
         echo "  2) Tailscale   — Private. Your devices only, no public URL."
         echo "  3) Skip        — Set this up later."
         echo
-        read -rp "  Enter 1, 2, or 3: " choice
+        _ask choice "  Enter 1, 2, or 3: "
     fi
 
     case "$choice" in
@@ -2000,9 +2013,38 @@ _eb_find_app_dir() {
     if [[ -f "$APP_DIR/main.py" && -d "$APP_DIR/.git" ]]; then echo "$APP_DIR"; return 0; fi
     return 1
 }
+# Is the app's own service installed? (the thing that actually starts Echo)
+_eb_unit_present() {
+    if $IS_MACOS; then [[ -f "$HOME/Library/LaunchAgents/${LAUNCHD_PREFIX:-com.everysynthetic.echobloom}.app.plist" ]]
+    else [[ -f "$HOME/.config/systemd/user/${SERVICE_NAME}.service" ]]; fi
+}
+# How many AIs are set up (0 if the settings file is missing or unreadable)
+_eb_ai_count() {
+    python3 - "$HOME/.config/kin_app/kin_config.json" 2>/dev/null <<'PY' || echo 0
+import json, sys
+try:
+    print(len([k for k in (json.load(open(sys.argv[1])).get("kin") or []) if isinstance(k, dict) and k.get("name")]))
+except Exception:
+    print(0)
+PY
+}
+# none (nothing here) | unfinished (a past run stopped part-way) | complete (app, service and an AI all present)
+_eb_install_state() {
+    _eb_find_app_dir >/dev/null || { echo none; return; }
+    if _eb_unit_present && [[ "$(_eb_ai_count)" -ge 1 ]]; then echo complete; else echo unfinished; fi
+}
+# Say plainly what is here, so "up to date" and "finishing" are never guesses.
+_eb_state_report() {
+    local d v n
+    d="$(_eb_find_app_dir)" || return 0
+    v="$(_eb_app_version "$d" HEAD)"; n="$(_eb_ai_count)"
+    echo "  Found Echo Bloom${v:+ $v} in $d"
+    if _eb_unit_present; then echo "    the app's service:     installed"; else echo "    the app's service:     MISSING"; fi
+    if [[ "$n" -ge 1 ]]; then echo "    your AI's settings:    present ($n AI)"; else echo "    your AI's settings:    MISSING"; fi
+}
+# An install is "here" only when it finished. A folder that exists from a run that stopped part-way is not an install.
 is_existing_install() {
-    _eb_find_app_dir >/dev/null || return 1
-    [[ -f "$HOME/.config/kin_app/config.json" || -d "$HOME/.local/share/echo_bloom" || -d "$HOME/.config/kin_app" ]]
+    [[ "$(_eb_install_state)" == "complete" ]]
 }
 
 _eb_app_version() {   # version string of a revision of version.py, or "?"
@@ -2094,6 +2136,8 @@ update_flow() {
     echo
     echo -e "${BOLD}Echo Bloom update${NC}"
     echo
+    _eb_state_report
+    echo
     if ! git -C "$APP_DIR" rev-parse --git-dir >/dev/null 2>&1; then
         warn "This copy of Echo Bloom was not installed with git, so it cannot update itself. Nothing was changed."
         echo "  Run the full installer instead:  bash $0 --install"
@@ -2139,7 +2183,7 @@ update_flow() {
     fi
     if ! $EB_YES; then
         local ans
-        read -rp "  Update now? [Y/n] " ans
+        _ask ans "  Update now? [Y/n] "
         [[ "${ans:-Y}" =~ ^[Nn] ]] && { echo "  Nothing was changed."; return 0; }
     fi
     if ! git -C "$APP_DIR" merge --ff-only --quiet "$up" 2>/dev/null; then
@@ -2173,9 +2217,15 @@ if $EB_WHICH; then
     if ! $EB_FORCE_INSTALL && is_existing_install; then echo update; else echo install; fi
     exit 0
 fi
-if ! $EB_FORCE_INSTALL && is_existing_install; then
-    update_flow
-    exit $?
+if ! $EB_FORCE_INSTALL; then
+    case "$(_eb_install_state)" in
+        complete) update_flow; exit $? ;;
+        unfinished)
+            echo
+            warn "Your last install didn't finish, so this run will finish it."
+            _eb_state_report
+            echo ;;
+    esac
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2211,7 +2261,7 @@ sudo_notice() {
     echo "  Echo Bloom itself, your AI and its memory install and run as you,"
     echo "  in your home folder, never as root. Each step says what it's doing."
     echo
-    read -rp "  Continue? [Y/n] " _sudo_ok
+    _ask _sudo_ok "  Continue? [Y/n] "
     [[ "${_sudo_ok:-Y}" =~ ^[Nn] ]] && die "Stopped before anything was installed."
     return 0
 }
@@ -2352,7 +2402,13 @@ pull_vendor_kin_diary
 # Step 4 — Meet your Kin (deps are installed, so requests is available)
 echo
 echo -e "${BOLD}[ 4 / 6 ]  Meet your AI${NC}"
-run_naming_ritual "$SELECTED_MODEL"
+# The naming ritual is an Extra (off for a new install). A first install is just asked for a name; someone re-running
+# the installer keeps the ritual only if their Extras say they use it.
+if [[ "$EB_FRESH" != "1" ]] && _x_wanted naming_ritual; then
+    run_naming_ritual "$SELECTED_MODEL"
+else
+    _naming_manual
+fi
 seed_config "$SELECTED_MODEL" "$RITUAL_NAME" "$RITUAL_PRONOUN" "$RITUAL_DESC"
 # Extras (E1): the units above were left off on a first install, so the all-off block tells the truth.
 if [[ "$EB_FRESH" == "1" ]]; then
@@ -2440,7 +2496,11 @@ if ! grep -q '"password_hash"' "$HOME/.config/kin_app/config.json" 2>/dev/null; 
     info "One more thing — create a password for the Echo Bloom dashboard."
     echo "  This is how you log in to the web interface to talk to your AI."
     echo
-    python3 "$APP_DIR/setup.py"
+    if _tty_ok; then
+        python3 "$APP_DIR/setup.py" <"$(_tty_src)"
+    else
+        info "No terminal to ask on. Open http://localhost:${PORT:-8090} on this computer and set your password there; the first visit asks for it."
+    fi
 else
     ok "Password already configured."
 fi
@@ -2449,23 +2509,14 @@ fi
 echo
 echo -e "${BOLD}[ 5 / 6 ]  Launching Echo Bloom${NC}"
 echo
-echo -e "${AMBER}  ── Before we launch ─────────────────────────────────────────────${NC}"
-echo "  Echo Bloom keeps your AI running around the clock — it wanders,"
-echo "  reflects, and builds memory even when you're not at the machine."
+# What actually happens, said plainly (and true on every platform: the app's service is enabled by install_service below:
+# a systemd user service that starts with the computer, a LaunchAgent at login, a Startup shortcut on Windows).
+# Nothing thinks until you talk to it. Thinking while you're away is an Extra in Settings, off for a new install.
 echo
-echo "  This means your computer will use a little more power than normal."
-echo "  Most of the time it's idle. The AI only runs during active thinking."
-echo
-echo "  You can pause or adjust the schedule any time from inside the app."
-echo -e "${AMBER}  ─────────────────────────────────────────────────────────────────${NC}"
-echo
-if $HAS_WHIPTAIL; then
-    whiptail --title " Echo Bloom — Power Notice " \
-        --yesno "Echo Bloom runs day and night so your AI can keep thinking.\n\nThis uses more power than a machine that is fully off.\nMost of the time it's idle — inference spikes during wanders.\n\nYou can adjust or disable the schedule at any time.\n\nContinue with installation?" \
-        16 68 >/dev/tty || die "Installation cancelled."
-else
-    read -rp "  Understood — continue with installation? [Y/n] " _confirm
-    [[ "${_confirm:-Y}" =~ ^[Nn] ]] && die "Installation cancelled."
+info "Echo Bloom starts when this computer starts or you sign in, and then waits. Nothing thinks or uses the AI until you talk to it."
+info "It can also think while you're away; that is an Extra in Settings (off unless you turn it on)."
+if [[ "$EB_FRESH" != "1" ]] && _x_wanted wander; then
+    info "Thinking while you're away is on here, so this computer uses a little more power than when it is idle. Turn it off in Settings."
 fi
 echo
 install_service
