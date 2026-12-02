@@ -2511,7 +2511,7 @@ async def api_extras_set(request: Request, _=Depends(require_auth)):
     if (group, key) not in [("extras", k) for k in _extras.EXTRA_KEYS] + [("advanced", k) for k in _extras.ADVANCED_KEYS]:
         raise HTTPException(400, "no such switch")
     kind = _eu.platform_kind()
-    if group == "extras" and not _eu.available(key, kind):
+    if not _eu.available(key, kind):
         raise HTTPException(409, "That one is not available on this computer yet. Nothing was changed.")
     # Thinking while you're away reads files. It starts only after the person has said which folders; the
     # default (the whole home folder) is never a choice made for them. Switching OFF is always allowed.
@@ -2523,7 +2523,7 @@ async def api_extras_set(request: Request, _=Depends(require_auth)):
     keys = ["reflection", "pulse"] if (group, key) == ("extras", "reflection") else [key]
     applied = []
     for k in keys:
-        if group == "extras" and k in _eu.UNIT_BACKED:
+        if k in _eu.SWITCH_BACKED:
             res = await asyncio.to_thread(_eu.apply, k, on, kind, _eu._run, None, _win_wander)
             if not res["ok"]:
                 for done in applied:                      # put back what we already changed

@@ -55,6 +55,34 @@ def service_control(action):
 def open_browser():
     webbrowser.open(URL)
 
+def _answering():
+    """Is the app answering on its port yet? (Active is not the same as listening.)"""
+    import urllib.request
+    try:
+        urllib.request.urlopen(URL + "/login", timeout=2).close()
+        return True
+    except Exception:
+        return False
+
+def ensure_running(status=None, control=None, open_page=None, answering=None, sleep=time.sleep, wait=60):
+    """Opening the Echo Bloom icon means "I want to use it". Nothing starts at login, so this is what starts it:
+    if the app is stopped, start it (its memory store comes up with it) and open it in the browser once it answers.
+    If it is already running, change nothing: the person may only be looking at the panel.
+    Returns "already-running", "started" or "did-not-start"."""
+    status = status or service_status
+    control = control or service_control
+    open_page = open_page or open_browser
+    answering = answering or _answering
+    if status() in ("active", "activating"):
+        return "already-running"
+    control("start")
+    for _ in range(wait):
+        if status() == "active" and answering():
+            open_page()
+            return "started"
+        sleep(1)
+    return "did-not-start"
+
 # ── Main window ───────────────────────────────────────────────────────────────
 class Panel:
     def __init__(self, root):
@@ -315,5 +343,6 @@ if __name__ == "__main__":
     root = tk.Tk()
 
 
-    Panel(root)
+    panel = Panel(root)
+    threading.Thread(target=ensure_running, daemon=True).start()
     root.mainloop()

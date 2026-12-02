@@ -18,6 +18,10 @@
   <div class="q-panel" id="st-list" aria-busy="true"><div class="q-row"><span class="q-row-label">Loading…</span></div></div>
   <div class="q-notice" id="st-status" role="status" hidden></div>
 
+  <div class="q-overline">Advanced</div>
+  <div class="q-panel" id="st-adv" aria-busy="true"><div class="q-row"><span class="q-row-label">Loading…</span></div></div>
+  <p class="q-note" id="st-login-note">Echo Bloom can run all the time if you want it to: switch on "Start at login". By default it only runs when you start it.</p>
+
   <div class="q-overline">Folders it may read while you're away</div>
   <div class="q-panel" id="st-folders" style="padding:14px 16px">
     <p class="q-note" id="st-folders-why">Choose the folders it may read first. Until you do, "Thinks while you're away" cannot be turned on, and it never reads anything outside the folders listed here. One folder per line.</p>
@@ -39,21 +43,25 @@ function paintFolders(d) {
   const box = document.getElementById('st-roots');
   if (document.activeElement !== box) box.value = (d.wander_roots || []).join('\n');
 }
+function row(r) {
+  const hint = r.key === 'start_at_login' ? '<span class="q-row-hint">Opens quietly when you sign in and waits. It only works when you use it.</span>' : '';
+  const control = r.available
+    ? '<button type="button" role="switch" class="q-switch st-toggle" aria-checked="' + r.on + '" aria-label="' + esc(r.label) + '" data-group="' + esc(r.group) + '" data-key="' + esc(r.key) + '" data-on="' + (r.on ? '1' : '0') + '"></button>'
+    : '<span class="q-badge" style="background:var(--subtle);color:var(--muted)">Not available on this computer yet</span>';
+  return '<div class="q-row"><span class="q-row-label">' + esc(r.label) + hint + '</span>' + control + '</div>';
+}
 function paint(d) {
   paintFolders(d);
   const list = document.getElementById('st-list'); list.removeAttribute('aria-busy');
-  list.innerHTML = d.switches.map(r => {
-    const control = r.available
-      ? '<button type="button" role="switch" class="q-switch st-toggle" aria-checked="' + r.on + '" aria-label="' + esc(r.label) + '" data-group="' + esc(r.group) + '" data-key="' + esc(r.key) + '" data-on="' + (r.on ? '1' : '0') + '"></button>'
-      : '<span class="q-badge" style="background:var(--subtle);color:var(--muted)">Not available on this computer yet</span>';
-    return '<div class="q-row"><span class="q-row-label">' + esc(r.label) + '</span>' + control + '</div>';
-  }).join('');
+  list.innerHTML = d.switches.filter(r => r.group !== 'advanced').map(row).join('');
+  const adv = document.getElementById('st-adv'); adv.removeAttribute('aria-busy');
+  adv.innerHTML = d.switches.filter(r => r.group === 'advanced').map(row).join('');
 }
 async function load() {
   try { paint(await ebFetch('/api/extras')); }
   catch (e) { document.getElementById('st-list').innerHTML = '<div class="q-row"><span class="q-row-label">Could not read the settings.</span></div>'; }
 }
-document.getElementById('st-list').addEventListener('click', async (ev) => {
+document.addEventListener('click', async (ev) => {
   const b = ev.target.closest('.st-toggle'); if (!b) return;
   b.disabled = true; say('');
   try {

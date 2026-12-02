@@ -15,6 +15,10 @@ schedule and leaves every memory, thought, reflection and AI where it is.
   Windows:                 wander -> the roundtable the app starts itself (main.py supplies start/stop).
                            Nothing else is scheduled on Windows, so reflection and pulse have no
                            switch there ("available" is false) until a Windows schedule exists.
+  start_at_login (Advanced): whether the app comes up by itself when you sign in. Linux: enable/disable the app's
+                           service and the memory store's (never --now: switching it off must not stop the app you are
+                           using). macOS: RunAtLoad/KeepAlive in the two plists (read at the next sign-in; nothing is
+                           unloaded). Windows: not available until the Start Menu launcher ships.
   naming_ritual, more_ais, news, cluster: shown or hidden by the app, no process to start or stop.
 
 Standard library only. Every function takes the command runner so tests use a fake.
@@ -32,6 +36,10 @@ LINUX = {"wander": ["echo_bloom_wander.service"],
          "pulse": ["echo_bloom_pulse.service"]}
 MAC = {"wander": ["wander"], "reflection": ["bedtime", "reflect"], "pulse": ["pulse"]}
 UNIT_BACKED = ("wander", "reflection", "pulse")
+LOGIN_KEY = "start_at_login"
+SWITCH_BACKED = UNIT_BACKED + (LOGIN_KEY,)
+LOGIN_UNITS = ["echo_bloom.service", "echo_bloom_vault.service"]      # Linux
+LOGIN_PLISTS = ["app", "vault"]                                      # macOS: <prefix>.<name>.plist
 
 
 def _run(cmd):
@@ -50,6 +58,8 @@ def platform_kind(os_name=None, platform=None):
 
 def available(key, kind):
     """Does flipping this switch actually change a running thing on this platform?"""
+    if key == LOGIN_KEY:
+        return kind != "windows"
     if key not in UNIT_BACKED:
         return True                      # shown/hidden by the app itself
     if kind == "windows":
@@ -68,6 +78,8 @@ def apply(key, on, kind=None, run=_run, agents_dir=None, win_wander=None):
     """
     try:
         kind = kind or platform_kind()
+        if key == LOGIN_KEY:
+            return _apply_login(bool(on), kind, run, agents_dir)
         if key not in UNIT_BACKED:
             return {"ok": True, "detail": "nothing to start or stop"}
         if kind == "windows":
@@ -113,6 +125,50 @@ def apply(key, on, kind=None, run=_run, agents_dir=None, win_wander=None):
         return {"ok": True, "detail": ("loaded " if on else "unloaded ") + ", ".join(done)}
     except Exception as e:
         return {"ok": False, "detail": f"{type(e).__name__}: {e}"}
+
+
+def _apply_login(on, kind, run, agents_dir):
+    """Start at login: change when the app comes up, never whether it is running right now."""
+    if kind == "windows":
+        return {"ok": False, "detail": "This one is not available on Windows yet."}
+    if kind == "linux":
+        verb, undo = ("enable", "disable") if on else ("disable", "enable")
+        changed = []
+        for u in LOGIN_UNITS:
+            rc, out = run(["systemctl", "--user", verb, u])
+            if rc != 0:
+                for done in changed:                           # a half-done change is put back, best effort
+                    run(["systemctl", "--user", undo, done])
+                return {"ok": False, "detail": f"systemctl {verb} {u} failed: {out.strip()[:160]}"}
+            changed.append(u)
+        return {"ok": True, "detail": ("will start at login: " if on else "will not start at login: ") + ", ".join(LOGIN_UNITS)}
+    import plistlib
+    d = _agents_dir(agents_dir)
+    before = {}
+    try:
+        for name in LOGIN_PLISTS:
+            path = d / f"{PREFIX}.{name}.plist"
+            with open(path, "rb") as f:
+                before[path] = f.read()
+        for path, raw in before.items():
+            data = plistlib.loads(raw)
+            if on:
+                data["RunAtLoad"] = True
+                data["KeepAlive"] = {"SuccessfulExit": False}
+            else:
+                data["RunAtLoad"] = False
+                data.pop("KeepAlive", None)        # KeepAlive starts a job the moment it is loaded
+            with open(path, "wb") as f:
+                plistlib.dump(data, f)
+    except Exception as e:
+        for path, raw in before.items():               # put every file back exactly as it was
+            try:
+                with open(path, "wb") as f:
+                    f.write(raw)
+            except Exception:
+                pass
+        return {"ok": False, "detail": f"could not change the launch agents: {type(e).__name__}: {e}"}
+    return {"ok": True, "detail": ("will start at login" if on else "will not start at login") + " (from the next sign-in)"}
 
 
 def restart_wander(kind=None, run=_run, win_wander=None):

@@ -214,7 +214,7 @@ launchctl() {{
         self.assertNotRegex(deploy, r'launchctl_load "\$wander_plist"')
         self.assertNotRegex(deploy, r'launchctl_load "\$rf_plist"')
         self.assertNotRegex(deploy, r'launchctl_load "\$bt_plist"')
-        self.assertNotRegex(deploy, r'launchctl kickstart')
+        self.assertNotRegex(deploy, r'launchctl kickstart[^\n]*(wander|bedtime|reflect|pulse)')   # only the memory store may be started here
         # After naming: bedtime, reflect, wander get loaded (Linux start mirror).
         self.assertIn('launchctl_load "$LAUNCHD_DIR/${LAUNCHD_PREFIX}.bedtime.plist"', after)
         self.assertIn('launchctl_load "$LAUNCHD_DIR/${LAUNCHD_PREFIX}.reflect.plist"', after)

@@ -382,6 +382,7 @@ class Installer(unittest.TestCase):
     def test_the_installer_and_updater_never_disable_or_stop_an_extra(self):
         for l in self.SRC.splitlines():
             if l.lstrip().startswith("#") or l.lstrip().startswith("echo "): continue        # advice printed to a person is not an action
+            if re.search(r'systemctl --user disable +("\$\{SERVICE_NAME\}"|echo_bloom_vault)\s', l): continue   # the app and its memory store: only when "start at login" is off (tests/test_start_on_demand_1202.py)
             self.assertNotRegex(l, r"systemctl --user (disable|mask)", l)
             if "echo_bloom_pulse" in l or "echo_bloom_bedtime" in l or "echo_bloom_reflect.timer" in l:
                 self.assertNotRegex(l, r"\bstop\b", l)

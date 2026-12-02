@@ -188,22 +188,12 @@ class PowerNotice(unittest.TestCase):
         for gone in ("Power Notice", "Understood — continue with installation", "runs day and night", "around the clock", "24/7", "keeps your AI running", "even when you're not at the machine"):
             self.assertNotIn(gone, SRC, gone)
 
-    def test_the_wording_is_tied_to_what_the_units_really_do(self):
-        # the notice says it starts with the computer / at sign-in and waits: the service must be enabled to start that way on each platform
-        self.assertIn("starts when this computer starts or you sign in, and then waits", SRC)
-        svc = fn("install_service")
-        self.assertIn('systemctl --user enable "${SERVICE_NAME}"', svc)             # Linux: starts with the computer (and linger keeps it)
-        self.assertIn("enable-linger", svc)
-        self.assertRegex(svc, r"RunAtLoad</key><true/>")                            # macOS: at sign-in
-        self.assertIn("Thinks while you're away" if False else "while you're away", SRC)
+    def test_the_old_wording_that_said_it_starts_with_the_computer_is_gone(self):
+        self.assertNotIn("starts when this computer starts or you sign in, and then waits", SRC)    # untrue now: see tests/test_start_on_demand_1202.py
 
     def test_the_wander_sentence_is_shown_only_when_it_is_on_for_an_existing_install(self):
         i = SRC.index("Thinking while you're away is on here")
         self.assertIn('[[ "$EB_FRESH" != "1" ]] && _x_wanted wander', SRC[i - 160:i])
-
-    def test_the_notice_claims_nothing_that_would_be_false_when_the_service_is_not_enabled(self):
-        # if a future change stops enabling the service, this fails and the sentence must change with it
-        self.assertEqual(len(re.findall(r'systemctl --user enable "\$\{SERVICE_NAME\}"', SRC)), 1)
 
 
 if __name__ == "__main__":

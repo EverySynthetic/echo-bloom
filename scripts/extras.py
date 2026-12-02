@@ -4,7 +4,7 @@
 kin_config.json gains two blocks:
 
     "extras":   {"wander", "reflection", "naming_ritual", "more_ais", "news", "pulse"}   (booleans)
-    "advanced": {"cluster"}                                                               (boolean)
+    "advanced": {"cluster", "start_at_login"}                                              (boolean)
 
 THE RULE THAT PROTECTS EVERY EXISTING CUSTOMER
     If the block (or a key in it) is missing, the feature behaves exactly as it did before this file
@@ -30,7 +30,7 @@ CONFIG_PATH = Path.home() / ".config/kin_app/kin_config.json"
 BACKUP_NAME = "kin_config.json.bak-before-extras"
 
 EXTRA_KEYS = ("wander", "reflection", "naming_ritual", "more_ais", "news", "pulse")
-ADVANCED_KEYS = ("cluster",)
+ADVANCED_KEYS = ("cluster", "start_at_login")
 
 # Plain words for the Settings page (Opus + Don, 12-01).
 LABELS = {
@@ -41,6 +41,7 @@ LABELS = {
     "news": "Reads the news",
     "pulse": "Computer activity notes (they feed the nightly note)",
     "cluster": "Several computers (cluster)",
+    "start_at_login": "Start at login",
 }
 
 
@@ -78,7 +79,7 @@ def view(cfg, kind=None):
     for k in EXTRA_KEYS:
         rows.append({"key": k, "group": "extras", "label": LABELS[k], "on": is_on(cfg, k), "available": avail(k)})
     for k in ADVANCED_KEYS:
-        rows.append({"key": k, "group": "advanced", "label": LABELS[k], "on": advanced_on(cfg, k), "available": True})
+        rows.append({"key": k, "group": "advanced", "label": LABELS[k], "on": advanced_on(cfg, k), "available": avail(k)})
     roots = [r for r in (cfg.get("wander_roots") or []) if isinstance(r, str) and r.strip()] if isinstance(cfg, dict) else []
     return {"recorded": has_block(cfg), "kind": kind, "switches": rows,
             "wander_roots": roots, "needs_folders": not roots}
@@ -106,7 +107,7 @@ def merge_fresh(cfg):
 def derive_block(state):
     """The block an EXISTING install gets: what it already does today.
 
-    state: {"wander": bool|None, "reflection": bool|None, "pulse": bool|None, "kin_count": int}
+    state: {"wander": bool|None, "reflection": bool|None, "pulse": bool|None, "login": bool|None, "kin_count": int}
     None means "could not tell", and an unknown is carried as ON: we never switch off what we cannot see.
     """
     def on(v):
@@ -121,7 +122,10 @@ def derive_block(state):
             "naming_ritual": True,   # the button is there today
             "news": state.get("web") is not False,   # the real wander_web setting; on by default today
         },
-        "advanced": {"cluster": True},   # the cluster pages stay reachable for existing customers
+        "advanced": {"cluster": True,    # the cluster pages stay reachable for existing customers
+                     # An existing install already starts at login (that is how every earlier install was set up).
+                     # Unknown stays ON: we never switch off what we cannot see.
+                     "start_at_login": on(state.get("login"))},
     }
 
 
@@ -135,6 +139,16 @@ def _run(cmd):
         return None, ""
 
 
+def _mac_login(agents, prefix):
+    """Does the app's LaunchAgent start at login? Read from its plist. Anything unreadable is None (carried as ON)."""
+    import plistlib
+    try:
+        with open(Path(agents) / f"{prefix}.app.plist", "rb") as f:
+            return plistlib.load(f).get("RunAtLoad") is True
+    except Exception:
+        return None
+
+
 def probe_state(cfg, run=_run, os_name=None, platform=None, agents_dir=None):
     """Read what this machine actually runs. Anything we cannot read for certain is None (carried as ON).
 
@@ -145,7 +159,7 @@ def probe_state(cfg, run=_run, os_name=None, platform=None, agents_dir=None):
     platform = platform or sys.platform
     kin_count = len([k for k in (cfg.get("kin") or []) if isinstance(k, dict)]) if isinstance(cfg, dict) else 0
     web = (cfg.get("wander_web", True) is not False) if isinstance(cfg, dict) else True
-    st = {"wander": None, "reflection": None, "pulse": None, "kin_count": kin_count, "web": web}
+    st = {"wander": None, "reflection": None, "pulse": None, "login": None, "kin_count": kin_count, "web": web}
 
     if os_name == "nt":
         # Windows: main.py starts the roundtable (wander) once an AI exists. Read from a real Windows 11 install on
@@ -173,6 +187,7 @@ def probe_state(cfg, run=_run, os_name=None, platform=None, agents_dir=None):
                 return None                      # cannot tell
             return label in loaded               # absent file: on only if something loaded it anyway
 
+        st["login"] = _mac_login(agents, prefix)
         st["wander"] = mac(f"{prefix}.wander")
         st["reflection"] = mac(f"{prefix}.reflect")
         st["pulse"] = mac(f"{prefix}.pulse")
@@ -192,6 +207,7 @@ def probe_state(cfg, run=_run, os_name=None, platform=None, agents_dir=None):
             return False                          # systemd says this unit is not installed
         return None                               # empty output, bus not reachable, anything else
 
+    st["login"] = enabled("echo_bloom.service")
     st["wander"] = enabled("echo_bloom_wander.service")
     st["reflection"] = enabled("echo_bloom_reflect.timer")
     st["pulse"] = enabled("echo_bloom_pulse.service")
@@ -327,6 +343,23 @@ def wanted(path, key, fresh=False):
     return True if problem else is_on(cfg, key)
 
 
+def login_wanted(path, fresh=False, unit_present=True):
+    """Should the app's service start when this person signs in? The installer asks once and uses the answer for
+    the app's service, the memory store and the notice it prints, so they cannot disagree.
+
+    A first install: no. Otherwise what the config says. With no answer in the config, an install that already
+    has its app service keeps starting at login (as it always did); one that never got a service has nothing to
+    keep, so no."""
+    if fresh:
+        return False
+    cfg, problem = _read(path)
+    if not problem:
+        v = _block(cfg, "advanced").get("start_at_login")
+        if isinstance(v, bool):
+            return v
+    return bool(unit_present)
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     path = Path(argv[2]) if len(argv) > 2 and cmd != "wanted" else CONFIG_PATH
@@ -337,11 +370,15 @@ def main(argv):
     elif cmd == "wanted":                      # wanted <key> <path> [fresh]  -> prints 1 or 0
         key = argv[2]; path = Path(argv[3]) if len(argv) > 3 else CONFIG_PATH
         print(1 if wanted(path, key, fresh=(len(argv) > 4 and argv[4] == "fresh")) else 0)
+    elif cmd == "login":                       # login <path> fresh|existing present|absent  -> prints 1 or 0
+        path = Path(argv[2]) if len(argv) > 2 else CONFIG_PATH
+        print(1 if login_wanted(path, fresh=(len(argv) > 3 and argv[3] == "fresh"),
+                                unit_present=(len(argv) <= 4 or argv[4] != "absent")) else 0)
     elif cmd == "show":
         cfg, problem = _read(path)
         print(json.dumps(view(cfg or {}), indent=2))
     else:
-        print("usage: extras.py migrate|fresh|show [kin_config.json] | wanted KEY [kin_config.json] [fresh]", file=sys.stderr)
+        print("usage: extras.py migrate|fresh|show [kin_config.json] | wanted KEY [kin_config.json] [fresh] | login [kin_config.json] [fresh|existing] [present|absent]", file=sys.stderr)
         return 2
     return 0
 

@@ -117,26 +117,21 @@ What does leave the machine, and when:
 
 ## Power & Runtime
 
-Echo Bloom is designed to run continuously. Your AI wanders, reflects, and keeps its memory alive on a schedule — day and night — even when you're not at the machine.
+By default Echo Bloom only runs when you start it. A new install is started once, at the end of the installer, so you can finish setup and name your AI; after that the **Echo Bloom** icon (the control panel on Linux, a launcher on your Desktop on macOS, the Start Menu on Windows) starts and stops it. Nothing starts when you sign in.
 
-**What runs at all times:**
-- The app and vault server (idle draw, negligible)
-- The pulse heartbeat (one API call per minute)
+**While it runs:** the app and its memory store (idle draw, negligible). Your AI does nothing until you talk to it.
 
-**What runs on a schedule:**
-- Wander roundtable — every 30 minutes by default (brief inference spike, then idle)
-- Bedtime ritual — 9:30pm daily
-- Morning startup — 8:00am daily
+**Only if you switch them on in Settings:**
+- *Start at login* (Settings → Advanced): it opens quietly when you sign in and waits. It only works when you use it.
+- *Thinks while you're away*, *Nightly note*, *Computer activity notes*: each is its own switch, off for a new install. An install that already had them keeps them until you switch them off.
 
-The system is built to stay as quiet as possible between cycles. Models are only loaded during active thinking. Most of the time the machine is waiting, not working.
+If you leave it running all the time, **this will draw more power than a machine that is fully off.** A typical GPU system at idle runs 50–150W. Factor that into your setup.
 
-That said: **this will draw more power than a machine that is fully off.** A typical GPU system at idle runs 50–150W. Factor that into your setup.
-
-You control the schedule:
+Stop the app from the control panel, or by hand:
 ```bash
-systemctl --user stop echo_bloom_wander        # stop wanders
-systemctl --user disable echo_bloom_bedtime.timer  # disable bedtime
-systemctl --user edit echo_bloom_wander        # change interval
+systemctl --user stop echo_bloom                  # the app, and its memory store with it
+systemctl --user disable echo_bloom_bedtime.timer # the nightly note schedule (if you switched it on)
+systemctl --user edit echo_bloom_wander           # change the wander interval
 ```
 
 ---

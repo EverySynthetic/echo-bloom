@@ -942,6 +942,16 @@ _real_python() {
 # launchctl_load PATH — (re)load a plist. `load -w` is the long-documented,
 # still-functional path across current macOS versions; if Apple ever removes
 # it, this is the one place that needs to become bootstrap/enable.
+# What a launch agent says about starting at login. EB_LOGIN is decided once per run (_eb_login_decide).
+# No KeepAlive when it is off: launchd starts a KeepAlive job the moment it is loaded, login or not.
+_mac_login_xml() {
+    if [[ "${EB_LOGIN:-0}" == "1" ]]; then
+        printf '    <key>RunAtLoad</key><true/>\n    <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>'
+    else
+        printf '    <key>RunAtLoad</key><false/>'
+    fi
+}
+
 launchctl_load() {
     local plist="$1"
     launchctl unload "$plist" 2>/dev/null || true
@@ -953,6 +963,31 @@ launchctl_load() {
 # password from another machine already needs the setup code, so this is hardening.)
 # Phones and other devices reach it through the Cloudflare or Tailscale choices below,
 # which both connect to localhost.
+# macOS has no panel: two small double-click launchers on the Desktop start and stop the app (and its memory store).
+_mac_write_launchers() {
+    local d="$HOME/Desktop" p="${LAUNCHD_PREFIX}"
+    mkdir -p "$d" 2>/dev/null || return 0
+    cat > "$d/Echo Bloom.command" << LAUNCH
+#!/bin/bash
+# Starts Echo Bloom and opens it in your browser. It does not start by itself when you sign in.
+uid=\$(id -u)
+for n in vault app; do
+    launchctl kickstart "gui/\$uid/${p}.\$n" 2>/dev/null || launchctl load -w "\$HOME/Library/LaunchAgents/${p}.\$n.plist" 2>/dev/null
+done
+for i in \$(seq 1 30); do
+    curl -fsS -o /dev/null --max-time 2 "http://localhost:${PORT}/login" 2>/dev/null && break
+    sleep 1
+done
+open "http://localhost:${PORT}"
+LAUNCH
+    cat > "$d/Stop Echo Bloom.command" << LAUNCH
+#!/bin/bash
+# Stops Echo Bloom and its memory store. Nothing is deleted.
+for n in app vault; do launchctl stop "${p}.\$n" 2>/dev/null; done
+LAUNCH
+    chmod +x "$d/Echo Bloom.command" "$d/Stop Echo Bloom.command" 2>/dev/null || true
+}
+
 install_service() {
     if [[ "$IS_MACOS" == "true" ]]; then
         mkdir -p "$LAUNCHD_DIR" "$LAUNCHD_LOG_DIR"
@@ -974,9 +1009,7 @@ install_service() {
     </array>
     <key>EnvironmentVariables</key>
     <dict><key>PYTHONUNBUFFERED</key><string>1</string><key>PATH</key><string>${LAUNCHD_PATH}</string></dict>
-    <key>RunAtLoad</key><true/>
-    <key>KeepAlive</key>
-    <dict><key>SuccessfulExit</key><false/></dict>
+$(_mac_login_xml)
     <key>ThrottleInterval</key><integer>5</integer>
     <key>StandardOutPath</key><string>${LAUNCHD_LOG_DIR}/app.log</string>
     <key>StandardErrorPath</key><string>${LAUNCHD_LOG_DIR}/app.log</string>
@@ -984,13 +1017,17 @@ install_service() {
 </plist>
 PLIST
         if launchctl_load "$plist"; then
-            ok "Echo Bloom running as a launchd agent (auto-starts at login)."
+            if [[ "${EB_LOGIN:-0}" == "1" ]]; then
+                ok "Echo Bloom is running, and starts when you sign in (Settings → Advanced → Start at login)."
+            else
+                # Loaded, not started (no RunAtLoad): start it once now so the person can finish setup and name their AI.
+                launchctl kickstart "gui/$(id -u)/${LAUNCHD_PREFIX}.app" 2>/dev/null || true
+                ok "Echo Bloom is running now. It does not start by itself when you sign in; the Echo Bloom launcher on your Desktop starts it."
+            fi
         else
             warn "launchd load failed — app will need to be started manually."
         fi
-        # launchd agents run whenever this user is logged in — there's no
-        # direct equivalent of systemd's headless linger. Close enough for a
-        # personal machine; worth flagging if a tester needs true headless.
+        _mac_write_launchers
         return
     fi
 
@@ -1000,7 +1037,9 @@ PLIST
     cat > "$service_dir/${SERVICE_NAME}.service" << EOF
 [Unit]
 Description=Echo Bloom — local AI lifecycle manager
-After=network.target
+After=network.target echo_bloom_vault.service
+# The memory store comes up with the app (and goes down with it: see PartOf in its own unit).
+Wants=echo_bloom_vault.service
 
 [Service]
 Type=simple
@@ -1015,26 +1054,24 @@ WantedBy=default.target
 EOF
 
     if command -v systemctl &>/dev/null; then
-        # Enable linger so user services survive after logout / keep running at boot
-        if command -v loginctl &>/dev/null; then
-            if loginctl enable-linger "$USER" 2>/dev/null; then
-                ok "Linger enabled — services keep running after logout."
-            elif sudo loginctl enable-linger "$USER" 2>/dev/null; then
-                ok "Linger enabled (via sudo) — services keep running after logout."
-            else
-                warn "Could not enable linger automatically."
-                echo
-                echo "  Run this once to keep your AI running after you log out:"
-                echo -e "  ${BOLD}sudo loginctl enable-linger \$USER${NC}"
-                echo
-            fi
-        fi
-
         systemctl --user daemon-reload 2>/dev/null || true
-        systemctl --user enable "${SERVICE_NAME}" 2>/dev/null || true
-        systemctl --user restart "${SERVICE_NAME}" 2>/dev/null && \
-            ok "Echo Bloom running as a systemd user service (auto-starts on boot)." || \
-            warn "systemd enable failed — app will need to be started manually."
+        # Start at login is a choice (EB_LOGIN, decided once above): off for a new install, kept for one that
+        # already had it. Either way the app is STARTED now, once, so the person can finish setup and name their AI.
+        # No linger either: the app only needs to run while its owner is signed in.
+        if [[ "${EB_LOGIN:-0}" == "1" ]]; then
+            systemctl --user enable "${SERVICE_NAME}" 2>/dev/null || true
+        else
+            systemctl --user disable "${SERVICE_NAME}" 2>/dev/null || true
+        fi
+        if systemctl --user restart "${SERVICE_NAME}" 2>/dev/null; then
+            if [[ "${EB_LOGIN:-0}" == "1" ]]; then
+                ok "Echo Bloom is running, and starts when you sign in (Settings → Advanced → Start at login)."
+            else
+                ok "Echo Bloom is running now. It does not start by itself when you sign in; the Echo Bloom icon starts it."
+            fi
+        else
+            warn "systemd could not start the app. Start it by hand with: systemctl --user start ${SERVICE_NAME}"
+        fi
     else
         warn "systemd not available. Start manually: cd $APP_DIR && uvicorn main:app --host 127.0.0.1 --port $PORT"
     fi
@@ -1218,8 +1255,7 @@ deploy_scripts_macos() {
 $(printf '%b' "$args_xml")    </array>
     <key>EnvironmentVariables</key>
     <dict><key>PYTHONUNBUFFERED</key><string>1</string><key>PATH</key><string>${LAUNCHD_PATH}</string></dict>
-    <key>RunAtLoad</key><true/>
-    <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+$(if [[ "$name" == "vault" ]]; then _mac_login_xml; else printf '    <key>RunAtLoad</key><true/>\n    <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>'; fi)
     <key>ThrottleInterval</key><integer>${throttle}</integer>
     <key>StandardOutPath</key><string>${LAUNCHD_LOG_DIR}/${name}.log</string>
     <key>StandardErrorPath</key><string>${LAUNCHD_LOG_DIR}/${name}.log</string>
@@ -1303,6 +1339,8 @@ PLIST
     # naming (with seed_config), matching deploy_scripts on Linux.
     launchctl_load "$vault_plist" && ok "vault running as a launchd agent." \
         || warn "vault launchd load failed."
+    # Not set to start at login: loading it does not start it, so start it now (the app's launcher starts it later).
+    [[ "${EB_LOGIN:-0}" == "1" ]] || launchctl kickstart "gui/$(id -u)/${LAUNCHD_PREFIX}.vault" 2>/dev/null || true
     if _x_wanted pulse; then
         launchctl_load "$pulse_plist" && ok "pulse running as a launchd agent." \
             || warn "pulse launchd load failed."
@@ -1438,6 +1476,8 @@ SVCEOF
 [Unit]
 Description=Echo Bloom — Vault Server
 After=network.target
+# Starts with the app (the app's unit Wants it) and stops when the app is stopped.
+PartOf=echo_bloom.service
 
 [Service]
 Type=simple
@@ -1483,7 +1523,11 @@ SVCEOF
         # 2026-09-24, from an August install); that state outlives the new
         # unit files and reads as "broken" in systemctl status.
         systemctl --user reset-failed 'echo_bloom*' 2>/dev/null || true
-        systemctl --user enable echo_bloom_vault   2>/dev/null || true
+        if [[ "${EB_LOGIN:-0}" == "1" ]]; then
+            systemctl --user enable echo_bloom_vault   2>/dev/null || true
+        else
+            systemctl --user disable echo_bloom_vault  2>/dev/null || true
+        fi
         systemctl --user start  echo_bloom_vault   2>/dev/null || true
         if _x_wanted pulse; then
             systemctl --user enable echo_bloom_pulse   2>/dev/null || true
@@ -2018,6 +2062,34 @@ _eb_unit_present() {
     if $IS_MACOS; then [[ -f "$HOME/Library/LaunchAgents/${LAUNCHD_PREFIX:-com.everysynthetic.echobloom}.app.plist" ]]
     else [[ -f "$HOME/.config/systemd/user/${SERVICE_NAME}.service" ]]; fi
 }
+# Does the app's service already come up by itself when this person signs in? Only an explicit "no" from the
+# machine says no; if it cannot be read and the service file is there, it is kept as it was (never switched off
+# on a guess).
+_eb_login_now() {
+    if $IS_MACOS; then
+        grep -q '<key>RunAtLoad</key><true/>' "$HOME/Library/LaunchAgents/${LAUNCHD_PREFIX:-com.everysynthetic.echobloom}.app.plist" 2>/dev/null
+        return
+    fi
+    command -v systemctl &>/dev/null || return 1
+    local st; st="$(systemctl --user is-enabled "${SERVICE_NAME}" 2>/dev/null | head -1)"
+    case "$st" in
+        enabled|enabled-runtime|static|alias|linked|indirect|generated) return 0 ;;
+        disabled|masked|masked-runtime|not-found) return 1 ;;
+        *) _eb_unit_present ;;
+    esac
+}
+# Decided ONCE per run (EB_LOGIN), before any unit is written, and used for the units and for the notice, so they
+# can never disagree. 1 = the app starts when this person signs in; 0 = only when they start it.
+_eb_login_decide() {
+    local fresh=existing present=absent out
+    [[ "${EB_FRESH:-0}" == "1" ]] && fresh=fresh
+    _eb_login_now && present=present
+    out=$(python3 "$APP_DIR/scripts/extras.py" login "$HOME/.config/kin_app/kin_config.json" "$fresh" "$present" 2>/dev/null) || out=""
+    if [[ -z "$out" ]]; then   # no python answer: a first install is off, an install that already starts at login keeps doing so
+        [[ "$fresh" == "existing" && "$present" == "present" ]] && out=1 || out=0
+    fi
+    echo "$out"
+}
 # How many AIs are set up (0 if the settings file is missing or unreadable)
 _eb_ai_count() {
     python3 - "$HOME/.config/kin_app/kin_config.json" 2>/dev/null <<'PY' || echo 0
@@ -2254,7 +2326,6 @@ sudo_notice() {
     echo "   - installing Ollama with its own installer from ollama.com, which"
     echo "     sets it up as a system service; and starting that service if"
     echo "     starting Ollama as you doesn't work"
-    echo "   - letting Echo Bloom keep running after you log out (loginctl enable-linger)"
     echo "   - Tailscale, only if you pick it for remote access at the end:"
     echo "     installing it, starting its service and signing in"
     echo
@@ -2395,6 +2466,10 @@ install_deps
 install_voice
 # A first install = no kin_config.json yet. Decided here, before anything is enabled or written.
 EB_FRESH=0; [[ -f "$HOME/.config/kin_app/kin_config.json" ]] || EB_FRESH=1
+# Does the app come up by itself at login? Nothing does by default (Don, 2026-12-02): it is started by the
+# person, and once by this installer so they can finish setup and name their AI. An install that already
+# starts at login keeps doing so until its owner switches it off (Settings, Advanced, Start at login).
+EB_LOGIN="$(_eb_login_decide)"
 deploy_scripts
 product_line_write "$(echo_bloom_data_dir)" echo
 pull_vendor_kin_diary
@@ -2509,11 +2584,19 @@ fi
 echo
 echo -e "${BOLD}[ 5 / 6 ]  Launching Echo Bloom${NC}"
 echo
-# What actually happens, said plainly (and true on every platform: the app's service is enabled by install_service below:
-# a systemd user service that starts with the computer, a LaunchAgent at login, a Startup shortcut on Windows).
+# What actually happens, said plainly, and true on every platform because it comes from the same EB_LOGIN that
+# install_service uses to enable (or not) the app's service / LaunchAgent / launcher:
+#   EB_LOGIN=0 (every new install): nothing starts at login. The installer starts the app once, below, so the
+#     person can finish setup and name their AI; after that the Echo Bloom icon starts it.
+#   EB_LOGIN=1 (an install that already started at login keeps doing so, until switched off in Settings).
 # Nothing thinks until you talk to it. Thinking while you're away is an Extra in Settings, off for a new install.
 echo
-info "Echo Bloom starts when this computer starts or you sign in, and then waits. Nothing thinks or uses the AI until you talk to it."
+if [[ "${EB_LOGIN:-0}" == "1" ]]; then
+    info "Echo Bloom starts when you sign in, as it did before, and then waits. You can turn that off in Settings → Advanced → Start at login. Nothing thinks or uses the AI until you talk to it."
+else
+    info "Echo Bloom can run all the time if you want it to (Settings → Advanced → Start at login). By default it only runs when you start it."
+    info "It is starting now so you can finish setup and name your AI. After that, the Echo Bloom icon starts it whenever you want it."
+fi
 info "It can also think while you're away; that is an Extra in Settings (off unless you turn it on)."
 if [[ "$EB_FRESH" != "1" ]] && _x_wanted wander; then
     info "Thinking while you're away is on here, so this computer uses a little more power than when it is idle. Turn it off in Settings."

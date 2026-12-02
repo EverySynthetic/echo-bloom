@@ -57,12 +57,12 @@ class Fallback(unittest.TestCase):
         b = extras.fresh_block()
         self.assertEqual(set(b["extras"]), set(extras.EXTRA_KEYS))
         self.assertTrue(all(v is False for v in b["extras"].values()))
-        self.assertEqual(b["advanced"], {"cluster": False})
+        self.assertEqual(b["advanced"], {"cluster": False, "start_at_login": False})
 
     def test_view_lists_every_switch_with_a_plain_label(self):
         v = extras.view({})
         self.assertFalse(v["recorded"])
-        self.assertEqual([r["key"] for r in v["switches"]], list(extras.EXTRA_KEYS) + ["cluster"])
+        self.assertEqual([r["key"] for r in v["switches"]], list(extras.EXTRA_KEYS) + ["cluster", "start_at_login"])
         self.assertIn("Thinks while you're away", [r["label"] for r in v["switches"]])
         self.assertTrue(all(r["on"] for r in v["switches"]))
 
@@ -72,7 +72,7 @@ class Derive(unittest.TestCase):
         b = extras.derive_block({"wander": True, "reflection": True, "pulse": True, "kin_count": 1})
         self.assertEqual(b["extras"], {"wander": True, "reflection": True, "pulse": True, "more_ais": False,
                                        "naming_ritual": True, "news": True})
-        self.assertEqual(b["advanced"], {"cluster": True})
+        self.assertEqual(b["advanced"], {"cluster": True, "start_at_login": True})   # no "login" in the state: unknown is ON
 
     def test_a_unit_that_is_really_off_is_recorded_off(self):
         b = extras.derive_block({"wander": False, "reflection": False, "pulse": True, "kin_count": 3})

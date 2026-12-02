@@ -154,9 +154,10 @@ class LaunchdPath(unittest.TestCase):
         d = Path(tempfile.mkdtemp(prefix="eb_plist_")); self.addCleanup(shutil.rmtree, d, True)
         script = (
             "ok(){ :; }; warn(){ :; }; info(){ :; }\n"
-            f"IS_MACOS=true; LAUNCHD_DIR='{d}'; LAUNCHD_LOG_DIR='{d}/logs'; LAUNCHD_PREFIX=com.example; PORT=8090; APP_DIR=/x\n"
+            f"IS_MACOS=true; export HOME='{d}'; LAUNCHD_DIR='{d}'; LAUNCHD_LOG_DIR='{d}/logs'; LAUNCHD_PREFIX=com.example; PORT=8090; APP_DIR=/x\n"
             + re.search(r"^LAUNCHD_PATH=.*$", INSTALL, re.M).group(0) + "\n"
             "_real_python(){ echo /usr/bin/python3; }; launchctl_load(){ return 0; }\n"
+            + function_body(INSTALL, "_mac_login_xml") + "\n" + function_body(INSTALL, "_mac_write_launchers") + "\n"
             + function_body(INSTALL, "install_service") + "\ninstall_service\n")
         r = subprocess.run(["bash", "-c", script, "install.sh"], capture_output=True, text=True, env=dict(os.environ, PATH="/usr/bin:/bin"))
         self.assertEqual(r.returncode, 0, r.stderr)
