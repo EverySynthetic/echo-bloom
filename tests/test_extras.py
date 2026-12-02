@@ -97,12 +97,20 @@ class Probe(unittest.TestCase):
         b = extras.derive_block(st)
         self.assertTrue(b["extras"]["wander"])
 
-    def test_windows_wander_follows_whether_an_ai_exists_and_the_schedule_is_unknown(self):
+    def test_windows_wander_follows_whether_an_ai_exists_and_nothing_else_runs_there(self):
+        # read from a real Windows 11 install (Release B VM run, 2026-12-01): nothing runs the nightly note or the pulse
         st = extras.probe_state({"kin": KIN}, os_name="nt")
-        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (True, None, None))
+        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (True, False, False))
         self.assertFalse(extras.probe_state({"kin": []}, os_name="nt")["wander"])
         b = extras.derive_block(st)
-        self.assertTrue(b["extras"]["reflection"] and b["extras"]["pulse"])      # unknown carried as ON
+        self.assertFalse(b["extras"]["reflection"] or b["extras"]["pulse"])      # recorded as what it really is
+        self.assertTrue(b["extras"]["wander"])
+
+    def test_an_existing_windows_install_is_not_told_its_nightly_note_is_on(self):
+        d = Path(tempfile.mkdtemp()) / "kin_config.json"; d.write_text(json.dumps({"kin": KIN}))
+        extras.migrate(d, probe=lambda c: extras.probe_state(c, os_name="nt"))
+        e = json.loads(d.read_text())["extras"]
+        self.assertEqual((e["wander"], e["reflection"], e["pulse"]), (True, False, False))
 
     def test_linux_empty_or_bus_error_output_is_unknown_whatever_the_exit_code(self):
         for rc, out in ((1, ""), (0, ""), (1, "Failed to connect to bus: No medium found\n"), (3, "inactive\n")):

@@ -148,10 +148,13 @@ def probe_state(cfg, run=_run, os_name=None, platform=None, agents_dir=None):
     st = {"wander": None, "reflection": None, "pulse": None, "kin_count": kin_count, "web": web}
 
     if os_name == "nt":
-        # Windows: main.py starts the roundtable (wander) once an AI exists. Whether the nightly note or the
-        # pulse are scheduled has never been read from a real Windows machine, so they stay unknown (ON)
-        # until a VM run shows what Get-ScheduledTask / the Startup folder really hold.
+        # Windows: main.py starts the roundtable (wander) once an AI exists. Read from a real Windows 11 install on
+        # 2026-12-01 (Release B VM run): the wizard schedules nothing but the app's own launcher (a scheduled task
+        # for an admin, a Startup shortcut for a standard user), and nothing on Windows ever runs the nightly note
+        # or the pulse. So they are known to be off, not unknown: Settings must not say they are on.
         st["wander"] = kin_count > 0
+        st["reflection"] = False
+        st["pulse"] = False
         return st
 
     if platform == "darwin":
