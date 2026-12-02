@@ -370,7 +370,7 @@ class Routes(unittest.TestCase):
             if prior is not None:
                 main.app.dependency_overrides[main.require_auth] = prior
 
-    def test_onboarding_a_brand_new_config_writes_the_all_off_block_and_an_old_one_is_left_alone(self):
+    def test_onboarding_never_invents_a_block_so_settings_matches_what_runs(self):
         import main
         from fastapi.testclient import TestClient
         d = Path(tempfile.mkdtemp(prefix="eb_extras_"))
@@ -380,32 +380,26 @@ class Routes(unittest.TestCase):
             try:
                 with mock.patch.object(main.cl, "reload_config", lambda: None), mock.patch.object(main.auth, "mark_setup_complete", lambda: None):
                     c = TestClient(main.app, raise_server_exceptions=False)
+                    # a brand-new config: the roundtable still autostarts on Windows, so no all-off block yet
                     r = c.post("/api/onboard/save", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": [], "owner": {}})
                     self.assertEqual(r.status_code, 200, r.text)
                     cfgp = d / ".config/kin_app/kin_config.json"
-                    e = json.loads(cfgp.read_text())["extras"]
-                    self.assertTrue(all(v is False for v in e.values()))
-                    # a second save (config exists now) must not rewrite a block someone switched on
-                    extras.set_switch(cfgp, "extras", "news", True)
-                    c.post("/api/onboard/save", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": [], "owner": {}})
-                    self.assertTrue(json.loads(cfgp.read_text())["extras"]["news"])
-                    # an old install: config exists with no block; saving must not invent one
-                    cfgp.write_text(json.dumps({"kin": KIN, "nodes": [], "owner": {}}))
-                    c.post("/api/onboard/save", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": [], "owner": {}})
                     self.assertNotIn("extras", json.loads(cfgp.read_text()))
+                    # a block that exists is carried through a second save untouched
+                    extras.set_switch(cfgp, "extras", "news", False)
+                    c.post("/api/onboard/save", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": [], "owner": {}})
+                    self.assertFalse(json.loads(cfgp.read_text())["extras"]["news"])
             finally:
                 if prior is None: main.app.dependency_overrides.pop(main.require_auth, None)
                 else: main.app.dependency_overrides[main.require_auth] = prior
 
 
 class Wiring(unittest.TestCase):
-    def test_install_sh_writes_the_fresh_block_only_when_there_was_no_config_before_seeding(self):
+    def test_install_sh_does_not_write_an_all_off_block_while_the_units_still_run(self):
+        # Release A still enables wander, pulse and reflect on a new Linux/Mac install, so an all-off block
+        # would make Settings say "off" while they run. The fresh write moves to E1 with the gating.
         s = (ROOT / "install.sh").read_text()
-        i = s.index('_had_kin_config=0')
-        j = s.index('seed_config "$SELECTED_MODEL" "$RITUAL_NAME"')
-        k = s.index('scripts/extras.py" fresh')
-        self.assertLess(i, j); self.assertLess(j, k)
-        self.assertIn('[[ "$_had_kin_config" -eq 0 ]]', s[j:k + 200])
+        self.assertNotIn("extras.py\" fresh", s); self.assertNotIn("extras.py fresh", s)
 
     def test_startup_records_extras_without_ever_stopping_the_app(self):
         s = (ROOT / "main.py").read_text()

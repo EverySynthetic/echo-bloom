@@ -4019,9 +4019,6 @@ async def api_onboard_save(request: Request, _=Depends(require_auth)):
                 k[field] = value
 
     merged = dict(existing)
-    if not config_path.exists():
-        import extras as _extras
-        merged.update(_extras.fresh_block())   # first install: every Extra off
     merged["nodes"]     = body.get("nodes", [])
     merged["kin"]       = kin_list
     merged["owner"]     = body.get("owner", existing.get("owner", {}))

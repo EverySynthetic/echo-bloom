@@ -2322,13 +2322,10 @@ pull_vendor_kin_diary
 echo
 echo -e "${BOLD}[ 4 / 6 ]  Meet your AI${NC}"
 run_naming_ritual "$SELECTED_MODEL"
-# Extras (quiet-watcher E0): a computer with no config yet is a first install, so its Extras start
-# off. A config that already exists is never touched here (the app records it from its real state).
-_had_kin_config=0; [[ -f "$HOME/.config/kin_app/kin_config.json" ]] && _had_kin_config=1
 seed_config "$SELECTED_MODEL" "$RITUAL_NAME" "$RITUAL_PRONOUN" "$RITUAL_DESC"
-if [[ "$_had_kin_config" -eq 0 ]]; then
-    python3 "$APP_DIR/scripts/extras.py" fresh "$HOME/.config/kin_app/kin_config.json" >/dev/null 2>&1 || true
-fi
+# (Extras: no all-off block is written here yet. Until the units are gated (step E1) a new install still
+# runs wander/pulse/reflect, so Settings must not say "off". The app records the block from the machine's
+# real state at its first start; E1 adds the fresh all-off write together with the gating.)
 
 # Now that a Kin exists, wandering has something to run. Started here rather
 # than in deploy_scripts because roundtable.py exits cleanly when the config
