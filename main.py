@@ -799,11 +799,23 @@ def _home_is_quiet() -> bool:
     return len(cl.KIN) == 1 and not _ex.is_on(_load_kin_cfg(), "more_ais")
 
 
+def _notifications_phrase(cfg=None) -> str:
+    """What the product can tell the person on its own. Nothing is pushed or popped up, ever. The only thing that can
+    leave is the nightly goodnight email, and only if the nightly note is on AND the person set up an email address
+    and password for it. Say exactly that, so "none" is never a half-truth."""
+    import extras as _ex
+    cfg = _load_kin_cfg() if cfg is None else cfg
+    owner = cfg.get("owner") if isinstance(cfg.get("owner"), dict) else {}
+    if _ex.is_on(cfg, "reflection") and owner.get("email") and owner.get("gmail_pass"):
+        return "a nightly email"
+    return "none"
+
+
 def _status_line(name: str) -> dict:
     import extras as _ex
     cfg = _load_kin_cfg()
     acting = [_ex.LABELS[k] for k in ("wander", "reflection") if _ex.is_on(cfg, k)]
-    return {"name": name, "quiet": not acting, "acting": acting}
+    return {"name": name, "quiet": not acting, "acting": acting, "notifications": _notifications_phrase(cfg)}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -3457,7 +3469,7 @@ async def _ollama_on_this_machine() -> bool:
 
 @app.get("/selfcheck", response_class=HTMLResponse)
 async def selfcheck_page(request: Request, _=Depends(require_auth)):
-    return templates.TemplateResponse(request, "selfcheck.html", {})
+    return templates.TemplateResponse(request, "selfcheck.html", {"notifications": _notifications_phrase()})
 
 
 @app.get("/api/selfcheck")

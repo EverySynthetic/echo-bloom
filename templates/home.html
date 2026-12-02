@@ -11,7 +11,7 @@
     <span class="q-sep">·</span>
     <span>{% if status.quiet %}Quiet{% else %}Active in the background: {{ status.acting | join(", ") | lower }}{% endif %}</span>
     <span class="q-sep">·</span>
-    <span>Notifications: none</span>
+    <span>Notifications: {{ status.notifications }}</span>
   </div>
 
   <div class="q-log" id="log" aria-live="polite">
