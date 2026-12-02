@@ -6,6 +6,8 @@
   <title>{% block title %}Echo Bloom{% endblock %}</title>
   <link href="/static/fonts.css" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+  <link rel="stylesheet" href="/static/quiet.css?v={{ asset_v }}">
+  <script>try { var t = localStorage.getItem('eb_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
   <link rel="manifest" href="/static/manifest.json">
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <meta name="theme-color" content="#0a0a0a">
@@ -14,7 +16,7 @@
   <meta name="apple-mobile-web-app-title" content="Echo Bloom">
   <meta name="mobile-web-app-capable" content="yes">
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
   {% block nav %}
   <nav class="nav">
     <a href="/" class="nav-logo">ECHO BLOOM</a>
@@ -85,12 +87,12 @@
       <div class="help-header">
         <div>
           <div class="help-title" id="help-title">HELP</div>
-          <div class="help-hint">Not one of the Kin. This answers questions about Echo Bloom itself — install, settings, wander, the vault.</div>
+          <div class="help-hint">This answers questions about Echo itself: installing, settings, what it remembers. It is not your AI.</div>
         </div>
         <button type="button" class="help-close" id="help-close">CLOSE</button>
       </div>
       <textarea class="spawn-task" id="help-question" rows="3"
-                placeholder="How do I add a Kin? Where do wander thoughts go?"></textarea>
+                placeholder="How do I export what it remembers?"></textarea>
       <div class="control-row">
         <button type="button" class="ctrl-btn ctrl-start" id="help-ask">ASK</button>
       </div>
@@ -106,7 +108,7 @@
       <div class="help-header">
         <div>
           <div class="help-title" id="report-title">REPORT A PROBLEM</div>
-          <div class="help-hint">Nothing leaves this machine until you press SEND. The box below is the exact payload — logs, version, licence state. Kin thoughts and your licence key are not in it.</div>
+          <div class="help-hint">Nothing leaves this machine until you press SEND. The box below is the exact payload — logs, version, licence state. Your AI's thoughts, what it remembers and your licence key are not in it.</div>
         </div>
         <button type="button" class="help-close" id="report-close">CLOSE</button>
       </div>

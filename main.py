@@ -304,6 +304,28 @@ templates.env.globals["nav_license"] = lambda: lic.get_status_cached_only()
 # release invalidates it and nothing else does.
 templates.env.globals["asset_v"] = VERSION
 
+
+def _quiet_extra_nav():
+    """Links an existing customer already uses that the five quiet links do not cover. Nothing they had disappears:
+    more than one AI keeps the Room; the cluster keeps Cores and Setup; the licence stays one click away."""
+    try:
+        import extras as _ex
+        cfg = _load_kin_cfg()
+        items = []
+        if _ex.is_on(cfg, "more_ais") and len(cl.KIN) > 1:
+            items += [{"href": "/room", "label": "Room"}]
+        if _ex.advanced_on(cfg, "cluster"):
+            items += [{"href": "/cores", "label": "Cores"}]
+        items += [{"href": "/onboard", "label": "Setup"}]
+        state = lic.get_status_cached_only().get("state") if hasattr(lic.get_status_cached_only(), "get") else getattr(lic.get_status_cached_only(), "state", "")
+        items += [{"href": "/license", "label": "License" if state not in ("expired", "denied", "revoked", "unverifiable") else "License (action needed)"}]
+        return items
+    except Exception:
+        return [{"href": "/license", "label": "License"}]
+
+
+templates.env.globals["quiet_extra_nav"] = _quiet_extra_nav
+
 # Configurable at deploy time
 PORT            = int(os.environ.get("ECHO_BLOOM_PORT", 8090))
 LICENSE_BUY_URL = os.environ.get("ECHO_BLOOM_BUY_URL", "https://buy.stripe.com/bJe3cwfdY4zqaxt2556oo02")
@@ -770,7 +792,29 @@ async def api_setup_complete(_=Depends(require_auth)):
     return {"ok": True}
 
 
+def _home_is_quiet() -> bool:
+    """One AI and no "more than one AI": the quiet home (one conversation, one box). Anyone with more than one AI,
+    or no AI yet, keeps the dashboard exactly as it was."""
+    import extras as _ex
+    return len(cl.KIN) == 1 and not _ex.is_on(_load_kin_cfg(), "more_ais")
+
+
+def _status_line(name: str) -> dict:
+    import extras as _ex
+    cfg = _load_kin_cfg()
+    acting = [_ex.LABELS[k] for k in ("wander", "reflection") if _ex.is_on(cfg, k)]
+    return {"name": name, "quiet": not acting, "acting": acting}
+
+
 @app.get("/", response_class=HTMLResponse)
+async def home(request: Request, _=Depends(require_auth)):
+    if _home_is_quiet():
+        kin = cl.KIN[0]
+        return templates.TemplateResponse(request, "home.html", {"kin": kin, "status": _status_line(kin["name"])})
+    return await dashboard(request)
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
 async def dashboard(request: Request, _=Depends(require_auth)):
     status = await cl.get_cluster_status()
     from agent_runner import DEFAULT_MODEL

@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Self-check — Echo Bloom{% endblock %}
+{% block body_class %}quiet{% endblock %}
+{% block nav %}{% include "_quiet_nav.html" %}{% endblock %}
 
 {% block content %}
 <div class="selfcheck-page">
-  <div class="onboard-title">SELF-CHECK</div>
+  <div class="onboard-title">Self-check</div>
   <div class="onboard-desc">
     Five things that have to be in place for Echo Bloom to work. Each line is green, or tells you
     what to do next. Nothing here reads your conversations or your memories.

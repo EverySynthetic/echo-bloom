@@ -214,8 +214,8 @@ class Routes(unittest.TestCase):
 
     def test_the_page_has_real_switches_and_the_always_on_abilities(self):
         html = self.client({"kin": KIN}).get("/settings").text
-        for s in ("st-toggle", "TURN ON", "not available on this computer yet", "Your AI may say no or not now",
-                  "may end a conversation", "two minutes later", "deletes nothing"):
+        for s in ("st-toggle", 'role="switch"', "Not available on this computer yet", "Your AI may say no or not now",
+                  "may end a conversation", "two minutes later", "deletes nothing", "Always on", "Conversation boundaries"):
             self.assertIn(s, html)
         self.assertNotIn("arrive in a following update", html)
 

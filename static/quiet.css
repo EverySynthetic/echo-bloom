@@ -1,0 +1,143 @@
+/* Echo, the quiet look (Argon's STYLE.md, 2026-12-01). One stylesheet for the pages a quiet person lives in:
+   Home, What it remembers, While you were away, Settings, Self-check. It applies only under body.quiet, so
+   every other page (a multi-AI dashboard, the room, the cluster pages) is left exactly as it was.
+   Calm, plain, trustworthy. No shadows, no gradients, no blur, no idle animation, no network fonts. */
+
+:root {
+  --bg: #F7F6F2; --surface: #FFFFFF; --subtle: #EFECE5; --border: #D6D2C8; --border-strong: #858178;
+  --text: #1C1F1D; --muted: #545A55; --accent: #1E6B42; --accent-hover: #175534; --accent-soft: #E5F0E9; --accent-ink: #FFFFFF;
+  --warn: #8A5100; --warn-soft: #F8EFE1; --danger: #A62626; --danger-soft: #FAEAEA; --danger-ink: #FFFFFF;
+  --radius: 8px; --radius-sm: 6px;
+  --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121413; --surface: #191C1A; --subtle: #222624; --border: #2F3532; --border-strong: #6E7671;
+    --text: #E8E7E2; --muted: #9EA5A0; --accent: #58BA84; --accent-hover: #6EC997; --accent-soft: #1A2B21; --accent-ink: #121413;
+    --warn: #E0A44A; --warn-soft: #2A2216; --danger: #E57373; --danger-soft: #2D1A1A; --danger-ink: #121413;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121413; --surface: #191C1A; --subtle: #222624; --border: #2F3532; --border-strong: #6E7671;
+  --text: #E8E7E2; --muted: #9EA5A0; --accent: #58BA84; --accent-hover: #6EC997; --accent-soft: #1A2B21; --accent-ink: #121413;
+  --warn: #E0A44A; --warn-soft: #2A2216; --danger: #E57373; --danger-soft: #2D1A1A; --danger-ink: #121413;
+  color-scheme: dark;
+}
+
+body.quiet { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 15px; line-height: 1.6;
+  font-variant-numeric: tabular-nums; margin: 0; min-height: 100vh; }
+body.quiet *, body.quiet *::before, body.quiet *::after { box-sizing: border-box; }
+body.quiet a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+body.quiet :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { body.quiet * { transition: none !important; animation: none !important; } }
+
+/* top bar */
+.q-nav { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border); }
+.q-nav-inner { max-width: 960px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.q-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text) !important; text-decoration: none !important; }
+.q-brand-dot { width: 10px; height: 10px; border-radius: 999px; background: var(--accent); display: inline-block; }
+.q-links { display: flex; flex-wrap: wrap; column-gap: 20px; row-gap: 4px; align-items: center; }
+.q-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; padding: 4px 0; border-bottom: 2px solid transparent; min-height: 28px; }
+.q-links a:hover { color: var(--text); }
+.q-links a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+
+/* page column */
+.q-main { max-width: 720px; margin: 0 auto; padding: 32px 24px 48px; }
+.q-title { font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; margin: 0 0 8px; }
+.q-lede, .q-note { font-size: 13px; color: var(--muted); margin: 0 0 20px; max-width: 64ch; }
+.q-overline { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 28px 0 8px; }
+
+/* status line */
+.q-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--muted); padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+.q-status strong { color: var(--text); font-weight: 600; font-size: 14px; }
+.q-pill { display: inline-flex; align-items: center; gap: 6px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+.q-pill::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: var(--accent); }
+.q-sep { color: var(--border-strong); }
+
+/* conversation */
+.q-log { display: flex; flex-direction: column; gap: 22px; padding-bottom: 24px; }
+.q-who { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.q-user .q-body { background: var(--subtle); border-radius: var(--radius); padding: 14px 16px; max-width: 64ch; white-space: pre-wrap; }
+.q-ai .q-body { max-width: 64ch; white-space: pre-wrap; }
+.q-empty { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 44px 28px; }
+.q-empty h2 { font-size: 17px; font-weight: 600; margin: 0 0 6px; }
+.q-empty p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width: 56ch; }
+.q-empty .q-foot { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 12px; font-size: 13px; color: var(--muted); }
+
+/* composer */
+.q-composer { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 10px 12px; position: sticky; bottom: 16px; }
+.q-composer textarea { width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: var(--text); font: inherit; min-height: 54px; padding: 6px 4px; }
+.q-composer:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.q-composer-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.q-composer-hint { font-size: 12px; color: var(--muted); }
+.q-composer[aria-disabled="true"] { background: var(--subtle); }
+
+/* buttons */
+.q-btn, body.quiet .onboard-btn, body.quiet .vault-search-btn, body.quiet .vault-clear-btn { appearance: none; font: inherit; font-size: 14px; font-weight: 500; line-height: 1.2;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 8px 15px; min-height: 36px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.q-btn:hover, body.quiet .onboard-btn:hover, body.quiet .vault-search-btn:hover { border-color: var(--text); }
+.q-btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.q-btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.q-btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.q-btn-ghost:hover { color: var(--text); border-color: transparent; }
+.q-btn-danger, body.quiet .vault-clear-btn { background: transparent; color: var(--danger); border-color: var(--danger); }
+.q-btn[disabled], body.quiet .onboard-btn[disabled], body.quiet button[disabled] { opacity: .45; border-color: var(--border); cursor: default; pointer-events: none; }
+
+/* inputs */
+body.quiet input[type="text"], body.quiet input[type="url"], body.quiet select, body.quiet .vault-search-input, body.quiet .vault-filter, body.quiet .onboard-input {
+  background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 10px 14px; font: inherit; min-height: 40px; }
+
+/* panels and rows (never a grid of cards) */
+.q-panel, body.quiet .selfcheck-list { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.q-row, body.quiet .selfcheck-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.q-row:last-child, body.quiet .selfcheck-row:last-child { border-bottom: 0; }
+.q-row-label { flex: 1; min-width: 0; }
+.q-row-hint { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+body.quiet .selfcheck-dot { color: var(--accent); }
+body.quiet .selfcheck-fix { color: var(--muted); font-size: 13px; }
+body.quiet .selfcheck-page { max-width: 720px; margin: 0 auto; padding: 32px 24px 48px; }
+body.quiet .onboard-title { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; text-transform: none; margin: 0 0 8px; color: var(--text); }
+body.quiet .onboard-desc { font-size: 13px; color: var(--muted); max-width: 64ch; margin: 0 0 20px; }
+body.quiet .onboard-status { font-size: 13px; color: var(--muted); }
+.q-badge { background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; padding: 3px 12px; border-radius: 999px; white-space: nowrap; }
+
+/* switch */
+.q-switch { position: relative; width: 42px; height: 24px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); padding: 0; cursor: pointer; flex: none; }
+.q-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 999px; background: var(--border-strong); transition: transform 150ms ease; }
+.q-switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.q-switch[aria-checked="true"]::after { background: #fff; transform: translateX(18px); }
+
+/* notices */
+.q-notice { background: var(--subtle); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 16px; font-size: 13px; color: var(--muted); margin: 16px 0; }
+.q-notice-warn { background: var(--warn-soft); color: var(--warn); }
+.q-notice-danger { background: var(--danger-soft); color: var(--danger); }
+
+/* the AI ended the conversation (E8): a flat strip, no timer-scold, no red */
+body.quiet .eb-ended { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin: 14px 0; text-align: left; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+body.quiet .eb-ended-line { color: var(--muted); font-size: 14px; margin: 0; opacity: 1; }
+body.quiet .eb-ended-when { color: var(--muted); font-size: 13px; margin: 0; flex-basis: 100%; }
+
+/* What it remembers: the existing vault markup, calmed */
+body.quiet .vault-page { max-width: 720px; margin: 0 auto; padding: 32px 24px 48px; }
+body.quiet .vault-title { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; text-transform: none; color: var(--text); }
+body.quiet .vault-subtitle { font-size: 13px; color: var(--muted); margin: 4px 0 16px; }
+body.quiet .vault-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+body.quiet .mem-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin: 0 0 10px; }
+body.quiet .mem-content { font-size: 15px; line-height: 1.6; color: var(--text); }
+body.quiet .mem-meta, body.quiet .mem-footer { color: var(--muted); font-size: 12px; }
+body.quiet .mem-layer, body.quiet .mem-tags { background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+body.quiet .vault-empty, body.quiet .vault-loading { color: var(--muted); font-size: 14px; padding: 24px 4px; }
+
+/* phone */
+@media (max-width: 480px) {
+  .q-nav-inner { padding: 12px 16px; }
+  .q-links { column-gap: 14px; }
+  .q-main, body.quiet .selfcheck-page, body.quiet .vault-page { padding: 20px 16px 32px; }
+  .q-title, body.quiet .onboard-title, body.quiet .vault-title { font-size: 21px; }
+  .q-empty { padding: 28px 18px; }
+  .q-btn, body.quiet .onboard-btn, body.quiet button { min-height: 44px; }
+  .q-switch { min-height: 24px; }
+  .q-row, body.quiet .selfcheck-row { flex-wrap: wrap; }
+}

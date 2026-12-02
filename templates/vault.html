@@ -1,16 +1,18 @@
 {% extends "base.html" %}
 {% block title %}What it remembers — Echo Bloom{% endblock %}
+{% block body_class %}quiet{% endblock %}
+{% block nav %}{% include "_quiet_nav.html" %}{% endblock %}
 
 {% block content %}
 <div class="vault-page">
 
   <div class="vault-header">
-    <div class="vault-title">WHAT IT REMEMBERS</div>
+    <div class="vault-title">What it remembers</div>
     <div class="vault-subtitle" id="vault-subtitle">loading…</div>
     <div class="vault-mode-toggle">
-      <button class="mode-btn mode-active" id="btn-feed" onclick="setMode('feed')">FEED</button>
-      <button class="mode-btn" id="btn-semantic" onclick="setMode('semantic')">SEMANTIC SEARCH</button>
-      <button class="mode-btn" id="btn-ingest" onclick="setMode('ingest')">INGEST</button>
+      <button class="mode-btn mode-active" id="btn-feed" onclick="setMode('feed')">Feed</button>
+      <button class="mode-btn" id="btn-semantic" onclick="setMode('semantic')">Search by meaning</button>
+      <button class="mode-btn" id="btn-ingest" onclick="setMode('ingest')">Add text</button>
     </div>
   </div>
 
@@ -25,8 +27,8 @@
     <input class="vault-search-input" id="filter-search" type="text"
            placeholder="search text…" autocomplete="off"
            onkeydown="if(event.key==='Enter') resetAndLoad()">
-    <button class="vault-search-btn" onclick="resetAndLoad()">SEARCH</button>
-    <button class="vault-search-btn vault-clear-btn" onclick="clearFilters()">CLEAR</button>
+    <button class="vault-search-btn" onclick="resetAndLoad()">Search</button>
+    <button class="vault-search-btn vault-clear-btn" onclick="clearFilters()">Clear</button>
     <label class="vault-toggle-label">
       <input type="checkbox" id="hide-heartbeat" checked onchange="resetAndLoad()"> hide pulse
     </label>
@@ -34,12 +36,12 @@
 
   <!-- Keep, or forget (feed mode) -->
   <div class="vault-controls" id="manage-controls" style="flex-wrap:wrap; gap:10px">
-    <a class="vault-search-btn" id="export-json" href="/api/memory/export?format=json" download>EXPORT (JSON)</a>
-    <a class="vault-search-btn" id="export-csv" href="/api/memory/export?format=csv" download>EXPORT (CSV)</a>
+    <a class="vault-search-btn" id="export-json" href="/api/memory/export?format=json" download>Export (JSON)</a>
+    <a class="vault-search-btn" id="export-csv" href="/api/memory/export?format=csv" download>Export (CSV)</a>
     <button class="vault-search-btn vault-clear-btn" id="forget-layer-btn" style="display:none" onclick="forgetLayer()"></button>
     <input class="vault-search-input" id="forget-all-word" type="text" style="max-width:190px"
            placeholder="type: forget everything" autocomplete="off" oninput="forgetAllArm()">
-    <button class="vault-search-btn vault-clear-btn" id="forget-all-btn" disabled onclick="forgetAll()">FORGET EVERYTHING</button>
+    <button class="vault-search-btn vault-clear-btn" id="forget-all-btn" disabled onclick="forgetAll()">Forget everything</button>
     <span class="onboard-status" id="manage-status"></span>
   </div>
 
@@ -72,7 +74,7 @@
         <div class="ingest-hint">Text is chunked into ~700-char segments, embedded, and stored in your vault so it shows up in search by meaning.</div>
       </div>
       <div class="ingest-row">
-        <button class="ingest-submit" id="ingest-btn" onclick="doIngest()">INGEST</button>
+        <button class="ingest-submit" id="ingest-btn" onclick="doIngest()">Add text</button>
         <span class="ingest-status" id="ingest-status"></span>
       </div>
     </div>
@@ -84,7 +86,7 @@
            placeholder="search by meaning — 'what does loss feel like', 'Don and Eli', 'the squirrels'…"
            autocomplete="off"
            onkeydown="if(event.key==='Enter') runSemantic()">
-    <button class="vault-search-btn" onclick="runSemantic()">SEARCH</button>
+    <button class="vault-search-btn" onclick="runSemantic()">Search</button>
   </div>
 
   <!-- Results -->
@@ -204,7 +206,7 @@ async function loadFeed() {
     renderEntries(d.entries, false);
     updatePagination();
     document.getElementById('vault-subtitle').textContent =
-      `${total.toLocaleString()} memories`;
+      `${total.toLocaleString()} memories · stored only on this computer`;
   } catch(e) {
     if (e.status === 401 || e.status === 402) { showVaultLicenceGate(e); return; }
     document.getElementById('vault-entries').innerHTML = `<div class="vault-empty">Error: ${escHtml(e.message)}</div>`;
@@ -454,7 +456,7 @@ function syncManage() {
   const fb = document.getElementById('forget-layer-btn');
   fb.style.display = layer ? '' : 'none';
   fb.dataset.armed = '';
-  fb.textContent = layer ? `FORGET THE "${layer}" LAYER` : '';
+  fb.textContent = layer ? `Forget the "${layer}" layer` : '';
 }
 
 async function storeCount(layer) {
@@ -467,7 +469,7 @@ async function forgetLayer() {
   if (!layer) return;
   const n = await storeCount(layer);
   if (fb.dataset.armed !== '1') {
-    fb.dataset.armed = '1'; fb.textContent = `REALLY FORGET ${n.toLocaleString()} MEMORIES IN "${layer}"?`;
+    fb.dataset.armed = '1'; fb.textContent = `Really forget ${n.toLocaleString()} memories in "${layer}"? This cannot be undone.`;
     return;
   }
   try {

@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}{{ kin.name }} — Echo{% endblock %}
+{% block body_class %}quiet{% endblock %}
+{% block nav %}{% include "_quiet_nav.html" %}{% endblock %}
+
+{% block content %}
+<main class="q-main" id="home" data-kin="{{ kin.name }}">
+  <div class="q-status" aria-label="Status">
+    <strong>{{ kin.name }}</strong>
+    <span class="q-pill">On this computer</span>
+    <span class="q-sep">·</span>
+    <span>{% if status.quiet %}Quiet{% else %}Active in the background: {{ status.acting | join(", ") | lower }}{% endif %}</span>
+    <span class="q-sep">·</span>
+    <span>Notifications: none</span>
+  </div>
+
+  <div class="q-log" id="log" aria-live="polite">
+    <div class="q-empty" id="empty">
+      <h2>Ask {{ kin.name }} something.</h2>
+      <p>What you say stays on this computer. {{ kin.name }} keeps what is worth keeping, and you can read, export or forget any of it under <a href="/memory">What it remembers</a>.</p>
+      <div class="q-foot">{{ kin.name }} may say no or not now. Nothing here sends you a message.</div>
+    </div>
+  </div>
+
+  <form class="q-composer" id="composer" autocomplete="off">
+    <label for="msg" class="visually-hidden" style="position:absolute;left:-9999px">Write a message</label>
+    <textarea id="msg" rows="2" placeholder="Write a message…"></textarea>
+    <div class="q-composer-row">
+      <span class="q-composer-hint" id="hint">Stays on this computer · Enter to send</span>
+      <span>
+        <a class="q-btn q-btn-ghost" href="/talk">Voice</a>
+        <button type="submit" class="q-btn q-btn-primary" id="send">Send</button>
+      </span>
+    </div>
+  </form>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const NAME = document.getElementById('home').dataset.kin;
+  const HKEY = 'eb_home_' + NAME, EKEY = 'eb_home_ended_' + NAME;
+  const log = document.getElementById('log'), msg = document.getElementById('msg');
+  const send = document.getElementById('send'), form = document.getElementById('composer');
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem(HKEY) || '[]'); } catch (e) {}
+
+  function add(role, text) {
+    const e = document.getElementById('empty'); if (e) e.remove();
+    const wrap = document.createElement('div'); wrap.className = 'q-' + (role === 'user' ? 'user' : 'ai');
+    const who = document.createElement('div'); who.className = 'q-who'; who.textContent = role === 'user' ? 'You' : NAME;
+    const body = document.createElement('div'); body.className = 'q-body'; body.textContent = text;
+    wrap.appendChild(who); wrap.appendChild(body); log.appendChild(wrap);
+    window.scrollTo(0, document.body.scrollHeight);
+    return body;
+  }
+  function save() { try { localStorage.setItem(HKEY, JSON.stringify(history.slice(-60))); } catch (e) {} }
+  function lock(on) { msg.disabled = on; send.disabled = on; form.setAttribute('aria-disabled', on ? 'true' : 'false'); }
+
+  function ended(coolOff, restoring) {
+    lock(true);
+    try { localStorage.setItem(EKEY, '1'); } catch (e) {}
+    ebEnded(log, {coolOff: coolOff, key: EKEY + '_at', restore: !!restoring, onNew: () => {
+      history = []; try { localStorage.removeItem(HKEY); localStorage.removeItem(EKEY); } catch (e) {}
+      log.innerHTML = '<div class="q-empty" id="empty"><h2>Ask ' + NAME + ' something.</h2><p>A new conversation. Nothing was deleted.</p></div>';
+      lock(false); msg.focus();
+    }});
+  }
+
+  history.forEach(h => add(h.role, h.content));
+  try { if (localStorage.getItem(EKEY) === '1') ended(0, true); } catch (e) {}
+
+  async function submit() {
+    const text = msg.value.trim(); if (!text) return;
+    msg.value = ''; lock(true); add('user', text); history.push({role: 'user', content: text});
+    const body = add('assistant', ''); let full = '', endedInfo = null;
+    try {
+      const resp = await fetch('/api/chat/' + encodeURIComponent(NAME), {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({message: text, history: history.slice(0, -1)})});
+      ebCheck(resp);
+      const reader = resp.body.getReader(), dec = new TextDecoder(); let buf = '';
+      while (true) {
+        const {value, done} = await reader.read(); if (done) break;
+        buf += dec.decode(value, {stream: true});
+        const lines = buf.split('\n'); buf = lines.pop();
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const chunk = line.slice(6);
+          if (chunk === '[DONE]') break;
+          if (chunk.startsWith('[ENDED]')) { try { endedInfo = JSON.parse(chunk.slice(7)); } catch (e) { endedInfo = {cool_off_seconds: 0}; } continue; }
+          full += chunk.replace(/\\n/g, '\n'); body.textContent = full;
+        }
+      }
+    } catch (err) { body.textContent = 'Could not reach ' + NAME + '. Nothing was lost; try again in a moment.'; }
+    history.push({role: 'assistant', content: full}); save();
+    if (endedInfo) ended(endedInfo.cool_off_seconds); else { lock(false); msg.focus(); }
+  }
+  form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+  msg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
+})();
+</script>
+{% endblock %}

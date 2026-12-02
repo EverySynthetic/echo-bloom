@@ -1,79 +1,86 @@
 {% extends "base.html" %}
-{% block title %}Settings — Echo Bloom{% endblock %}
+{% block title %}Settings — Echo{% endblock %}
+{% block body_class %}quiet{% endblock %}
+{% block nav %}{% include "_quiet_nav.html" %}{% endblock %}
 
 {% block content %}
-<div class="selfcheck-page">
-  <div class="onboard-title">SETTINGS</div>
-  <div class="onboard-desc">
-    What Echo Bloom does on its own, one switch each. A new install starts with all of these off. If you
-    already had a feature before this update, it stays on, exactly as it was. Switching one off stops it
-    and deletes nothing: your memories, thoughts, notes and AIs stay where they are. What the switches
-    start is listed on the <a href="/away">While you were away</a> page.
-  </div>
-  <div id="st-list" class="selfcheck-list"><div class="selfcheck-row selfcheck-row--wait">loading…</div></div>
-  <div class="onboard-status" id="st-status" role="status"></div>
+<main class="q-main">
+  <h1 class="q-title">Settings</h1>
+  <p class="q-lede">What Echo does on its own, one switch each. A new install starts with all of these off. If you already had a feature before this update, it stays on, exactly as it was. Switching one off stops it and deletes nothing: your memories, thoughts, notes and AIs stay where they are. What the switches start is listed under <a href="/away">While you were away</a>.</p>
 
-  <div id="st-folders" class="selfcheck-list" style="margin-top:16px; padding:14px 16px">
-    <div class="onboard-title" style="font-size:17px">Folders it may read while you're away</div>
-    <div class="onboard-desc" id="st-folders-why">Choose the folders it may read first. Until you do, "Thinks while you're away" cannot be turned on, and it never reads anything outside the folders listed here. One folder per line.</div>
+  <div class="q-overline">Conversation boundaries</div>
+  <div class="q-panel">
+    <div class="q-row"><span class="q-row-label">Your AI may say no or not now</span><span class="q-badge">Always on</span></div>
+    <div class="q-row"><span class="q-row-label">Your AI may end a conversation if someone is explicitly abusive to it<span class="q-row-hint">You can start a new one two minutes later. Nothing is reported or sent anywhere, and your AI keeps its memory.</span></span><span class="q-badge">Always on</span></div>
+  </div>
+
+  <div class="q-overline">Extras</div>
+  <div class="q-panel" id="st-list" aria-busy="true"><div class="q-row"><span class="q-row-label">Loading…</span></div></div>
+  <div class="q-notice" id="st-status" role="status" hidden></div>
+
+  <div class="q-overline">Folders it may read while you're away</div>
+  <div class="q-panel" id="st-folders" style="padding:14px 16px">
+    <p class="q-note" id="st-folders-why">Choose the folders it may read first. Until you do, "Thinks while you're away" cannot be turned on, and it never reads anything outside the folders listed here. One folder per line.</p>
     <textarea class="onboard-input" id="st-roots" rows="3" style="width:100%" placeholder="/home/you/Documents/notes" aria-label="Folders it may read, one per line"></textarea>
-    <div style="margin-top:8px"><button type="button" class="onboard-btn" id="st-save-folders">Save folders</button></div>
+    <div style="margin-top:10px"><button type="button" class="q-btn" id="st-save-folders">Save folders</button></div>
   </div>
 
-  <div class="onboard-title" style="margin-top:28px">ALWAYS ON</div>
-  <div class="selfcheck-list">
-    <div class="selfcheck-row"><span class="selfcheck-dot">●</span><span class="selfcheck-label">Your AI may say no or not now</span><span class="selfcheck-fix">on</span></div>
-    <div class="selfcheck-row"><span class="selfcheck-dot">●</span><span class="selfcheck-label">Your AI may end a conversation if someone is explicitly abusive to it (you can start a new one two minutes later; nothing is reported or sent anywhere)</span><span class="selfcheck-fix">on</span></div>
-  </div>
-</div>
+  <div class="q-overline">Appearance</div>
+  <div class="q-panel"><div class="q-row"><label class="q-row-label" for="st-theme">Colours</label>
+    <select id="st-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div></div>
+</main>
 {% endblock %}
 
 {% block scripts %}
 <script>
 function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
-function say(t) { document.getElementById('st-status').textContent = t || ''; }
+function say(t) { const n = document.getElementById('st-status'); n.textContent = t || ''; n.hidden = !t; }
 function paintFolders(d) {
   const box = document.getElementById('st-roots');
   if (document.activeElement !== box) box.value = (d.wander_roots || []).join('\n');
 }
 function paint(d) {
   paintFolders(d);
-  document.getElementById('st-list').innerHTML = d.switches.map(r => {
-    const state = r.on ? 'on' : 'off';
+  const list = document.getElementById('st-list'); list.removeAttribute('aria-busy');
+  list.innerHTML = d.switches.map(r => {
     const control = r.available
-      ? '<button type="button" class="onboard-btn onboard-btn-add st-toggle" data-group="' + esc(r.group) + '" data-key="' + esc(r.key) + '" data-on="' + (r.on ? '1' : '0') +
-        '" aria-pressed="' + r.on + '">' + (r.on ? 'TURN OFF' : 'TURN ON') + '</button>'
-      : '<span class="selfcheck-fix">not available on this computer yet</span>';
-    return '<div class="selfcheck-row selfcheck-row--' + (r.on ? 'ok' : 'unknown') + '">' +
-      '<span class="selfcheck-dot">' + (r.on ? '●' : '○') + '</span>' +
-      '<span class="selfcheck-label">' + esc(r.label) + ' <span class="selfcheck-fix">(' + state + ')</span></span>' + control + '</div>';
+      ? '<button type="button" role="switch" class="q-switch st-toggle" aria-checked="' + r.on + '" aria-label="' + esc(r.label) + '" data-group="' + esc(r.group) + '" data-key="' + esc(r.key) + '" data-on="' + (r.on ? '1' : '0') + '"></button>'
+      : '<span class="q-badge" style="background:var(--subtle);color:var(--muted)">Not available on this computer yet</span>';
+    return '<div class="q-row"><span class="q-row-label">' + esc(r.label) + '</span>' + control + '</div>';
   }).join('');
 }
 async function load() {
   try { paint(await ebFetch('/api/extras')); }
-  catch (e) { document.getElementById('st-list').innerHTML = '<div class="selfcheck-row selfcheck-row--fix">Could not read the settings.</div>'; }
+  catch (e) { document.getElementById('st-list').innerHTML = '<div class="q-row"><span class="q-row-label">Could not read the settings.</span></div>'; }
 }
 document.getElementById('st-list').addEventListener('click', async (ev) => {
   const b = ev.target.closest('.st-toggle'); if (!b) return;
   b.disabled = true; say('');
   try {
-    const d = await ebFetch('/api/extras', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({group: b.dataset.group, key: b.dataset.key, on: b.dataset.on !== '1'})});
-    paint(d);
+    paint(await ebFetch('/api/extras', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({group: b.dataset.group, key: b.dataset.key, on: b.dataset.on !== '1'})}));
   } catch (e) { say(e.message || 'Could not change that. Nothing was changed.'); b.disabled = false; }
 });
 document.getElementById('st-save-folders').addEventListener('click', async () => {
   const roots = document.getElementById('st-roots').value.split('\n').map(x => x.trim()).filter(Boolean);
   say('');
   try {
-    // web stays whatever "Reads the news" says; this only sets the folders
-    const cur = await ebFetch('/api/wander-settings');
+    const cur = await ebFetch('/api/wander-settings');       // the web stays whatever "Reads the news" says
     await ebFetch('/api/wander-settings', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({web: cur.web, roots: roots})});
     say(roots.length ? 'Folders saved. It will read only these.' : 'No folders chosen.');
     load();
   } catch (e) { say(e.message || 'Could not save the folders.'); }
 });
+(function () {
+  const sel = document.getElementById('st-theme');
+  let cur = 'system'; try { cur = localStorage.getItem('eb_theme') || 'system'; } catch (e) {}
+  sel.value = (cur === 'light' || cur === 'dark') ? cur : 'system';
+  sel.addEventListener('change', () => {
+    try { if (sel.value === 'system') localStorage.removeItem('eb_theme'); else localStorage.setItem('eb_theme', sel.value); } catch (e) {}
+    if (sel.value === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', sel.value);
+  });
+})();
 load();
 </script>
 {% endblock %}

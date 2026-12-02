@@ -39,7 +39,7 @@ LABELS = {
     "naming_ritual": "Name ritual",
     "more_ais": "More than one AI",
     "news": "Reads the news",
-    "pulse": "Machine pulse (feeds the nightly note)",
+    "pulse": "Computer activity notes (they feed the nightly note)",
     "cluster": "Several computers (cluster)",
 }
 

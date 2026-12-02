@@ -192,7 +192,7 @@ class AppRoutes(VaultCase):
         c = self.client()
         a, b = c.get("/memory"), c.get("/vault")
         self.assertEqual((a.status_code, b.status_code), (200, 200)); self.assertEqual(a.text, b.text)
-        for s in ("WHAT IT REMEMBERS", "EXPORT (JSON)", "EXPORT (CSV)", "FORGET EVERYTHING", "forget everything",
+        for s in ("What it remembers", "Export (JSON)", "Export (CSV)", "Forget everything", "forget everything",
                   "really forget this?", 'id="hide-heartbeat" checked', 'href="/memory"'):
             self.assertIn(s, a.text)
         self.assertNotIn("THE VAULT", a.text)

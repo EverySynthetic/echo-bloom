@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% block title %}While you were away — Echo Bloom{% endblock %}
+{% block body_class %}quiet{% endblock %}
+{% block nav %}{% include "_quiet_nav.html" %}{% endblock %}
 
 {% block content %}
 <div class="selfcheck-page">
-  <div class="onboard-title">WHILE YOU WERE AWAY</div>
+  <div class="onboard-title">While you were away</div>
   <div class="onboard-desc" id="aw-intro">
     Everything Echo Bloom did on its own, one line each: a file it read, a page it looked up, a note it
     wrote, an email it sent. It says what and which, never what was in it. Nothing is sent anywhere from
@@ -12,8 +14,8 @@
   <div class="onboard-desc" id="aw-empty" style="display:none"></div>
   <div class="selfcheck-actions">
     <select class="vault-filter" id="aw-actor" onchange="loadAway()"><option value="">everyone</option></select>
-    <a class="onboard-btn onboard-btn-add" id="aw-json" href="/api/away/export?format=json" download>EXPORT (JSON)</a>
-    <a class="onboard-btn onboard-btn-add" id="aw-csv" href="/api/away/export?format=csv" download>EXPORT (CSV)</a>
+    <a class="q-btn" id="aw-json" href="/api/away/export?format=json" download>Export (JSON)</a>
+    <a class="q-btn" id="aw-csv" href="/api/away/export?format=csv" download>Export (CSV)</a>
     <span class="onboard-status" id="aw-count"></span>
   </div>
   <div id="aw-list" class="selfcheck-list"><div class="selfcheck-row selfcheck-row--wait">loading…</div></div>
@@ -41,7 +43,7 @@ async function loadAway() {
       empty.style.display = '';
       empty.textContent = d.acting_extras.length
         ? 'Nothing yet. Turned on and able to act while you are away: ' + d.acting_extras.join(', ') + '.'
-        : 'Nothing yet. Nothing in Echo Bloom acts on its own while you are away, so this list stays empty until you turn something on.';
+        : 'Nothing ran while you were away. All background extras are off.';
       list.innerHTML = '';
       return;
     }

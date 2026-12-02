@@ -1,0 +1,17 @@
+{# The quiet top bar: five links, plus the places an existing customer already uses. Nothing here is a menu to hunt in. #}
+{% set p = request.url.path %}
+<nav class="q-nav" aria-label="Main">
+  <div class="q-nav-inner">
+    <a href="/" class="q-brand"><span class="q-brand-dot" aria-hidden="true"></span>Echo</a>
+    <div class="q-links">
+      <a href="/" {% if p == "/" %}aria-current="page"{% endif %}>Home</a>
+      <a href="/memory" {% if p in ("/memory", "/vault") %}aria-current="page"{% endif %}>What it remembers</a>
+      <a href="/away" {% if p == "/away" %}aria-current="page"{% endif %}>While you were away</a>
+      <a href="/selfcheck" {% if p == "/selfcheck" %}aria-current="page"{% endif %}>Self-check</a>
+      <a href="/settings" {% if p == "/settings" %}aria-current="page"{% endif %}>Settings</a>
+      {% for item in quiet_extra_nav() %}<a href="{{ item.href }}" {% if p == item.href %}aria-current="page"{% endif %}>{{ item.label }}</a>{% endfor %}
+      <button type="button" class="q-btn q-btn-ghost nav-help-btn" id="help-open" aria-haspopup="dialog" aria-controls="help-panel" aria-expanded="false">Help</button>
+      <button type="button" class="q-btn q-btn-ghost nav-help-btn" id="report-open" aria-haspopup="dialog" aria-controls="report-panel" aria-expanded="false">Report a problem</button>
+    </div>
+  </div>
+</nav>

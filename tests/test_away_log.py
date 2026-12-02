@@ -286,7 +286,7 @@ class Routes(unittest.TestCase):
 
     def test_page_renders_with_export_and_the_empty_wording_and_is_in_the_nav(self):
         r = self.client().get("/away"); self.assertEqual(r.status_code, 200, r.text[:300])
-        for s in ("WHILE YOU WERE AWAY", "EXPORT (JSON)", "/api/away", "stays empty until you turn something on", 'href="/away"'):
+        for s in ("While you were away", "Export (JSON)", "/api/away", "All background extras are off", 'href="/away"'):
             self.assertIn(s, r.text)
 
     def test_api_empty_when_nothing_acted_and_says_what_is_allowed_to_act(self):
