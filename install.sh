@@ -1159,6 +1159,22 @@ _naming_manual() {
 # at login alongside the wander agent would spawn a second full wander fleet
 # every login. The wander agent is the single owner of that lifecycle.
 # morning.py stays deployed for manual Wake-on-LAN use.
+# Extras (quiet-watcher E1): should this run enable the units behind an Extra?
+#   first install (EB_FRESH=1): no. Everything but the memory store starts off, and Settings turns it on.
+#   a re-run or update: exactly what kin_config.json says; if that cannot be read, yes (as before).
+# The installer never DISABLES anything: switching off is the person's, from Settings.
+_x_wanted() {   # _x_wanted wander|reflection|pulse
+    local out fresh=""
+    [[ "${EB_FRESH:-0}" == "1" ]] && fresh="fresh"
+    out=$(python3 "$APP_DIR/scripts/extras.py" wanted "$1" "$HOME/.config/kin_app/kin_config.json" $fresh 2>/dev/null) || out=""
+    if [[ -z "$out" ]]; then [[ "${EB_FRESH:-0}" != "1" ]]; else [[ "$out" == "1" ]]; fi
+}
+
+# macOS: an Extra that is off keeps its plist as <label>.plist.off, unloaded (Settings renames it back and loads it).
+_x_park_plist() {   # _x_park_plist PLIST
+    [[ -f "$1" ]] && mv -f "$1" "$1.off" 2>/dev/null || true
+}
+
 deploy_scripts_macos() {
     local scripts_dst="$1"
     mkdir -p "$LAUNCHD_DIR" "$LAUNCHD_LOG_DIR"
@@ -1274,9 +1290,16 @@ PLIST
     # naming (with seed_config), matching deploy_scripts on Linux.
     launchctl_load "$vault_plist" && ok "vault running as a launchd agent." \
         || warn "vault launchd load failed."
-    launchctl_load "$pulse_plist" && ok "pulse running as a launchd agent." \
-        || warn "pulse launchd load failed."
-    ok "Vault and pulse running. Wander, bedtime, and reflection wait until after naming."
+    if _x_wanted pulse; then
+        launchctl_load "$pulse_plist" && ok "pulse running as a launchd agent." \
+            || warn "pulse launchd load failed."
+    else
+        launchctl unload "$pulse_plist" 2>/dev/null || true
+        _x_park_plist "$pulse_plist"
+    fi
+    if ! _x_wanted wander; then _x_park_plist "$wander_plist"; fi
+    if ! _x_wanted reflection; then _x_park_plist "$bt_plist"; _x_park_plist "$rf_plist"; fi
+    ok "Memory store running. Wandering, the machine pulse and the nightly note stay off until you turn them on in Settings."
 }
 
 deploy_scripts() {
@@ -1449,14 +1472,18 @@ SVCEOF
         systemctl --user reset-failed 'echo_bloom*' 2>/dev/null || true
         systemctl --user enable echo_bloom_vault   2>/dev/null || true
         systemctl --user start  echo_bloom_vault   2>/dev/null || true
-        systemctl --user enable echo_bloom_pulse   2>/dev/null || true
-        systemctl --user start  echo_bloom_pulse   2>/dev/null || true
+        if _x_wanted pulse; then
+            systemctl --user enable echo_bloom_pulse   2>/dev/null || true
+            systemctl --user start  echo_bloom_pulse   2>/dev/null || true
+        fi
         # Enabled here, STARTED after naming (with wander, below main's
         # seed_config): reflect's OnBootSec=20min has long passed on a box
         # that's been up, so starting its timer fires it at once, and it
         # calls the model while the naming ritual needs it (A15, 2026-09-24).
-        systemctl --user enable echo_bloom_bedtime.timer 2>/dev/null || true
-        systemctl --user enable echo_bloom_reflect.timer 2>/dev/null || true
+        if _x_wanted reflection; then
+            systemctl --user enable echo_bloom_bedtime.timer 2>/dev/null || true
+            systemctl --user enable echo_bloom_reflect.timer 2>/dev/null || true
+        fi
         # A re-run: the old install's wander is still going and the new
         # ritual queued behind it. Stopped until naming is done.
         systemctl --user stop echo_bloom_wander echo_bloom_reflect.service 2>/dev/null || true
@@ -1466,8 +1493,10 @@ SVCEOF
         # Enable it now so it comes up at every boot; it is STARTED after
         # seed_config, because roundtable.py exits immediately (and cleanly,
         # so Restart=on-failure will not retry) when no Kin exists yet.
-        systemctl --user enable echo_bloom_wander  2>/dev/null || true
-        ok "Vault, pulse, bedtime, and reflection scheduled."
+        if _x_wanted wander; then
+            systemctl --user enable echo_bloom_wander  2>/dev/null || true
+        fi
+        ok "Memory store scheduled. Wandering, the machine pulse and the nightly note stay off until you turn them on in Settings (a re-run keeps whatever you had)."
     fi
 
     # Desktop control panel + launcher
@@ -2314,6 +2343,8 @@ echo -e "${BOLD}[ 3 / 6 ]  Installing app${NC}"
 cd "$APP_DIR"
 install_deps
 install_voice
+# A first install = no kin_config.json yet. Decided here, before anything is enabled or written.
+EB_FRESH=0; [[ -f "$HOME/.config/kin_app/kin_config.json" ]] || EB_FRESH=1
 deploy_scripts
 product_line_write "$(echo_bloom_data_dir)" echo
 pull_vendor_kin_diary
@@ -2323,18 +2354,21 @@ echo
 echo -e "${BOLD}[ 4 / 6 ]  Meet your AI${NC}"
 run_naming_ritual "$SELECTED_MODEL"
 seed_config "$SELECTED_MODEL" "$RITUAL_NAME" "$RITUAL_PRONOUN" "$RITUAL_DESC"
-# (Extras: no all-off block is written here yet. Until the units are gated (step E1) a new install still
-# runs wander/pulse/reflect, so Settings must not say "off". The app records the block from the machine's
-# real state at its first start; E1 adds the fresh all-off write together with the gating.)
+# Extras (E1): the units above were left off on a first install, so the all-off block tells the truth.
+if [[ "$EB_FRESH" == "1" ]]; then
+    python3 "$APP_DIR/scripts/extras.py" fresh "$HOME/.config/kin_app/kin_config.json" >/dev/null 2>&1 || true
+fi
 
 # Now that a Kin exists, wandering has something to run. Started here rather
 # than in deploy_scripts because roundtable.py exits cleanly when the config
 # is empty, and a clean exit does not trip Restart=on-failure — it would have
 # sat dead until the next reboot.
 if command -v systemctl &>/dev/null; then
-    systemctl --user restart echo_bloom_pulse  2>/dev/null || true
-    systemctl --user start echo_bloom_bedtime.timer echo_bloom_reflect.timer 2>/dev/null || true
-    if systemctl --user restart echo_bloom_wander 2>/dev/null; then
+    if _x_wanted pulse; then systemctl --user restart echo_bloom_pulse  2>/dev/null || true; fi
+    if _x_wanted reflection; then systemctl --user start echo_bloom_bedtime.timer echo_bloom_reflect.timer 2>/dev/null || true; fi
+    if ! _x_wanted wander; then
+        info "Wandering is off. ${RITUAL_NAME} answers when you talk to them; turn wandering on in Settings if you want it."
+    elif systemctl --user restart echo_bloom_wander 2>/dev/null; then
         _wander_up=false
         for _w in 1 2 3 4 5; do
             if systemctl --user is-active --quiet echo_bloom_wander; then
@@ -2358,18 +2392,22 @@ elif [[ "$IS_MACOS" == "true" ]]; then
     # Mirror Linux: model-calling agents were written in deploy_scripts_macos
     # but not loaded. Load them now that a Kin exists. roundtable exits
     # cleanly with no Kin; a clean exit does not KeepAlive-retry.
-    launchctl_load "$LAUNCHD_DIR/${LAUNCHD_PREFIX}.pulse.plist" 2>/dev/null || true
-    launchctl_load "$LAUNCHD_DIR/${LAUNCHD_PREFIX}.bedtime.plist" 2>/dev/null \
-        && ok "bedtime scheduled (9:30pm daily)." \
-        || warn "bedtime launchd load failed."
-    launchctl_load "$LAUNCHD_DIR/${LAUNCHD_PREFIX}.reflect.plist" 2>/dev/null \
-        && ok "reflect scheduled (every 3 hours)." \
-        || warn "reflect launchd load failed."
+    if _x_wanted pulse; then launchctl_load "$LAUNCHD_DIR/${LAUNCHD_PREFIX}.pulse.plist" 2>/dev/null || true; fi
+    if _x_wanted reflection; then
+        launchctl_load "$LAUNCHD_DIR/${LAUNCHD_PREFIX}.bedtime.plist" 2>/dev/null \
+            && ok "bedtime scheduled (9:30pm daily)." \
+            || warn "bedtime launchd load failed."
+        launchctl_load "$LAUNCHD_DIR/${LAUNCHD_PREFIX}.reflect.plist" 2>/dev/null \
+            && ok "reflect scheduled (every 3 hours)." \
+            || warn "reflect launchd load failed."
+    fi
     wander_label="${LAUNCHD_PREFIX}.wander"
     wander_plist="$LAUNCHD_DIR/${wander_label}.plist"
     # Prefer load (first install never had it loaded). kickstart covers a
     # re-run where the plist was already bootstrapped somehow.
-    if launchctl_load "$wander_plist" 2>/dev/null \
+    if ! _x_wanted wander; then
+        info "Wandering is off. ${RITUAL_NAME} answers when you talk to them; turn wandering on in Settings if you want it."
+    elif launchctl_load "$wander_plist" 2>/dev/null \
         || launchctl kickstart -k "gui/$(id -u)/${wander_label}" 2>/dev/null; then
         _wander_up=false
         for _w in 1 2 3 4 5 6; do

@@ -604,7 +604,8 @@ async def check_setup():
     # install the Kin sat idle until someone found the START button on the
     # dashboard. Start it here instead, once Kin exist. _start_roundtable()
     # is a no-op if one is already running.
-    if os.name == "nt" and cl.KIN and auth.is_configured():
+    import extras as _ex_gate
+    if os.name == "nt" and cl.KIN and auth.is_configured() and _ex_gate.is_on(_load_kin_cfg(), "wander"):
         def _autostart():
             time.sleep(10)  # let uvicorn finish binding; nothing depends on this
             res = _start_roundtable()
@@ -2421,27 +2422,57 @@ async def settings_page(request: Request, _=Depends(require_auth)):
     return templates.TemplateResponse(request, "settings.html", {})
 
 
+def _win_wander(on: bool) -> bool:
+    """Windows has no service manager: the Extra starts or stops the roundtable (and its wanders) itself."""
+    if on:
+        return bool(_start_roundtable().get("started"))
+    pids = _find_pids("roundtable.py") + _find_pids("wander.py")
+    return (not pids) or bool(_terminate_pids(pids))
+
+
 @app.get("/api/extras")
 async def api_extras_get(_=Depends(require_auth)):
-    import extras as _extras
-    return _extras.view(_load_kin_cfg())
+    import extras as _extras, extras_units as _eu
+    return _extras.view(_load_kin_cfg(), kind=_eu.platform_kind())
 
 
 @app.post("/api/extras")
 async def api_extras_set(request: Request, _=Depends(require_auth)):
-    import extras as _extras
+    """Flip one switch. The units change first; the flag is written only if they did, so Settings never
+    says "off" about something that is running (or "on" about something that is not)."""
+    import extras as _extras, extras_units as _eu
     body = await request.json()
     if (not isinstance(body, dict) or not isinstance(body.get("group"), str)
             or not isinstance(body.get("key"), str) or not isinstance(body.get("on"), bool)):
         raise HTTPException(400, "expected {group: 'extras'|'advanced', key: name, on: true|false}")
+    group, key, on = body["group"], body["key"], body["on"]
+    if (group, key) not in [("extras", k) for k in _extras.EXTRA_KEYS] + [("advanced", k) for k in _extras.ADVANCED_KEYS]:
+        raise HTTPException(400, "no such switch")
+    kind = _eu.platform_kind()
+    if group == "extras" and not _eu.available(key, kind):
+        raise HTTPException(409, "That one is not available on this computer yet. Nothing was changed.")
+    # The nightly note needs the pulse to have anything to write about: they go together.
+    keys = ["reflection", "pulse"] if (group, key) == ("extras", "reflection") else [key]
+    applied = []
+    for k in keys:
+        if group == "extras" and k in _eu.UNIT_BACKED:
+            res = await asyncio.to_thread(_eu.apply, k, on, kind, _eu._run, None, _win_wander)
+            if not res["ok"]:
+                for done in applied:                      # put back what we already changed
+                    await asyncio.to_thread(_eu.apply, done, not on, kind, _eu._run, None, _win_wander)
+                raise HTTPException(409, f"Could not change that, so nothing was changed. {res['detail']}")
+            applied.append(k)
     try:
-        out = await asyncio.to_thread(_extras.set_switch, _KIN_CONFIG_PATH, body["group"], body["key"], body["on"])
-    except KeyError:
+        for k in keys:
+            out = await asyncio.to_thread(_extras.set_switch, _KIN_CONFIG_PATH, group, k, on)
+    except (KeyError, ValueError):
         raise HTTPException(400, "no such switch")
     except RuntimeError as e:
+        for done in applied:
+            await asyncio.to_thread(_eu.apply, done, not on, kind, _eu._run, None, _win_wander)
         raise HTTPException(409, str(e))
     cl.reload_config()
-    return out
+    return _extras.view(_load_kin_cfg(), kind=kind)
 
 
 # ── While you were away (quiet-watcher step E3) ────────────────────────────────
@@ -4186,6 +4217,10 @@ async def api_onboard_save(request: Request, _=Depends(require_auth)):
                 k[field] = value
 
     merged = dict(existing)
+    if not config_path.exists():
+        import extras as _extras
+        merged.update(_extras.fresh_block())   # first install: every Extra off; the Windows autostart and the
+                                               # Linux/Mac installer both honour it (E1), so Settings tells the truth
     merged["nodes"]     = body.get("nodes", [])
     merged["kin"]       = kin_list
     merged["owner"]     = body.get("owner", existing.get("owner", {}))

@@ -66,14 +66,20 @@ def has_block(cfg):
     return isinstance(cfg, dict) and isinstance(cfg.get("extras"), dict)
 
 
-def view(cfg):
-    """What the Settings page shows: every switch, its label, whether it is on, and where that came from."""
+def view(cfg, kind=None):
+    """What the Settings page shows: every switch, its label, whether it is on, and whether flipping it
+    changes anything on this computer (kind: "linux" | "mac" | "windows" | None = assume yes)."""
+    try:
+        import extras_units as _eu
+        avail = (lambda k: _eu.available(k, kind)) if kind else (lambda k: True)
+    except Exception:
+        avail = lambda k: True
     rows = []
     for k in EXTRA_KEYS:
-        rows.append({"key": k, "group": "extras", "label": LABELS[k], "on": is_on(cfg, k)})
+        rows.append({"key": k, "group": "extras", "label": LABELS[k], "on": is_on(cfg, k), "available": avail(k)})
     for k in ADVANCED_KEYS:
-        rows.append({"key": k, "group": "advanced", "label": LABELS[k], "on": advanced_on(cfg, k)})
-    return {"recorded": has_block(cfg), "switches": rows}
+        rows.append({"key": k, "group": "advanced", "label": LABELS[k], "on": advanced_on(cfg, k), "available": True})
+    return {"recorded": has_block(cfg), "kind": kind, "switches": rows}
 
 
 def fresh_block():
@@ -289,18 +295,31 @@ def set_switch(path, group, key, value):
     return view(cfg)
 
 
+def wanted(path, key, fresh=False):
+    """Should the installer enable this Extra's units? A first install: no. Otherwise exactly what the config
+    says (missing or unreadable means as before: yes), so a re-run never switches back on what the person
+    switched off, and never switches off what they had."""
+    if fresh:
+        return False
+    cfg, problem = _read(path)
+    return True if problem else is_on(cfg, key)
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
-    path = Path(argv[2]) if len(argv) > 2 else CONFIG_PATH
+    path = Path(argv[2]) if len(argv) > 2 and cmd != "wanted" else CONFIG_PATH
     if cmd == "migrate":
         print(migrate(path))
     elif cmd == "fresh":
         print(fresh(path))
+    elif cmd == "wanted":                      # wanted <key> <path> [fresh]  -> prints 1 or 0
+        key = argv[2]; path = Path(argv[3]) if len(argv) > 3 else CONFIG_PATH
+        print(1 if wanted(path, key, fresh=(len(argv) > 4 and argv[4] == "fresh")) else 0)
     elif cmd == "show":
         cfg, problem = _read(path)
         print(json.dumps(view(cfg or {}), indent=2))
     else:
-        print("usage: extras.py migrate|fresh|show [kin_config.json]", file=sys.stderr)
+        print("usage: extras.py migrate|fresh|show [kin_config.json] | wanted KEY [kin_config.json] [fresh]", file=sys.stderr)
         return 2
     return 0
 

@@ -157,7 +157,7 @@ launchctl() {{
     return 0
 }}
 """
-        script = (stubs + fn("launchctl_load") + "\n" + fn("deploy_scripts_macos")
+        script = (stubs + fn("launchctl_load") + "\n" + fn("_x_wanted") + "\n" + fn("_x_park_plist") + "\n" + fn("deploy_scripts_macos")
                   + f'\ndeploy_scripts_macos "{scripts}"\n')
         out, err, rc = bash(script)
         self.assertEqual(rc, 0, f"stderr={err!r} stdout={out!r}")

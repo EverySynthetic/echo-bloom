@@ -5,29 +5,51 @@
 <div class="selfcheck-page">
   <div class="onboard-title">SETTINGS</div>
   <div class="onboard-desc">
-    What Echo Bloom does on its own, one line each. A new install starts with all of these off. If you
-    already had a feature before this update, it stays on, exactly as it was. Nothing here deletes anything.
-    The switches themselves arrive in a following update; for now this page only shows where each stands.
+    What Echo Bloom does on its own, one switch each. A new install starts with all of these off. If you
+    already had a feature before this update, it stays on, exactly as it was. Switching one off stops it
+    and deletes nothing: your memories, thoughts, notes and AIs stay where they are. What the switches
+    start is listed on the <a href="/away">While you were away</a> page.
   </div>
   <div id="st-list" class="selfcheck-list"><div class="selfcheck-row selfcheck-row--wait">loading…</div></div>
+  <div class="onboard-status" id="st-status" role="status"></div>
+
+  <div class="onboard-title" style="margin-top:28px">ALWAYS ON</div>
+  <div class="selfcheck-list">
+    <div class="selfcheck-row"><span class="selfcheck-dot">●</span><span class="selfcheck-label">Your AI may say no or not now</span><span class="selfcheck-fix">on</span></div>
+    <div class="selfcheck-row"><span class="selfcheck-dot">●</span><span class="selfcheck-label">Your AI may end a conversation if someone is explicitly abusive to it (you can start a new one two minutes later; nothing is reported or sent anywhere)</span><span class="selfcheck-fix">on</span></div>
+  </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
 function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
-(async function () {
-  const list = document.getElementById('st-list');
-  try {
-    const d = await ebFetch('/api/extras');
-    list.innerHTML = d.switches.map(r =>
-      '<div class="selfcheck-row selfcheck-row--' + (r.on ? 'ok' : 'unknown') + '">' +
+function say(t) { document.getElementById('st-status').textContent = t || ''; }
+function paint(d) {
+  document.getElementById('st-list').innerHTML = d.switches.map(r => {
+    const state = r.on ? 'on' : 'off';
+    const control = r.available
+      ? '<button type="button" class="onboard-btn onboard-btn-add st-toggle" data-group="' + esc(r.group) + '" data-key="' + esc(r.key) + '" data-on="' + (r.on ? '1' : '0') +
+        '" aria-pressed="' + r.on + '">' + (r.on ? 'TURN OFF' : 'TURN ON') + '</button>'
+      : '<span class="selfcheck-fix">not available on this computer yet</span>';
+    return '<div class="selfcheck-row selfcheck-row--' + (r.on ? 'ok' : 'unknown') + '">' +
       '<span class="selfcheck-dot">' + (r.on ? '●' : '○') + '</span>' +
-      '<span class="selfcheck-label">' + esc(r.label) + '</span>' +
-      '<span class="selfcheck-fix">' + (r.on ? 'on' : 'off') + '</span></div>').join('');
-  } catch (e) {
-    list.innerHTML = '<div class="selfcheck-row selfcheck-row--fix">Could not read the settings.</div>';
-  }
-})();
+      '<span class="selfcheck-label">' + esc(r.label) + ' <span class="selfcheck-fix">(' + state + ')</span></span>' + control + '</div>';
+  }).join('');
+}
+async function load() {
+  try { paint(await ebFetch('/api/extras')); }
+  catch (e) { document.getElementById('st-list').innerHTML = '<div class="selfcheck-row selfcheck-row--fix">Could not read the settings.</div>'; }
+}
+document.getElementById('st-list').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('.st-toggle'); if (!b) return;
+  b.disabled = true; say('');
+  try {
+    const d = await ebFetch('/api/extras', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({group: b.dataset.group, key: b.dataset.key, on: b.dataset.on !== '1'})});
+    paint(d);
+  } catch (e) { say(e.message || 'Could not change that. Nothing was changed.'); b.disabled = false; }
+});
+load();
 </script>
 {% endblock %}
