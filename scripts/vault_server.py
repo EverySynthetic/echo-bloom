@@ -266,9 +266,12 @@ def _embed_and_store(memory_id: int, content: str):
     if vector is None:
         return
     with db() as conn:
+        # Only if the memory is still there. The embed call is slow; if the person forgot this memory while it ran,
+        # writing the vector now would keep a numeric copy of what they asked us to forget.
         conn.execute(
-            "INSERT OR REPLACE INTO memory_vectors (memory_id, model, vector) VALUES (?,?,?)",
-            (memory_id, EMBED_MODEL, _vector_to_blob(vector)),
+            "INSERT OR REPLACE INTO memory_vectors (memory_id, model, vector) "
+            "SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM memories WHERE id = ?)",
+            (memory_id, EMBED_MODEL, _vector_to_blob(vector), memory_id),
         )
 
 

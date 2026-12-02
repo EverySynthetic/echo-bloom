@@ -4,7 +4,7 @@ The vault server runs for real in a subprocess with a throwaway database; the ap
 against it, so "export is identical to the store" and "forget removes exactly what was named" are checked
 on real rows, not on mocks.
 """
-import csv, io, json, socket, sqlite3, subprocess, sys, tempfile, time, unittest
+import csv, io, json, os, socket, sqlite3, subprocess, sys, tempfile, threading, time, unittest
 import urllib.request, urllib.error
 from pathlib import Path
 from unittest import mock
@@ -37,8 +37,9 @@ class VaultCase(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="eb_mem_")
         cls.db = Path(cls.tmp) / "v.db"
         cls.port = _free_port()
+        env = dict(os.environ, ECHO_BLOOM_EMBED_URL="http://127.0.0.1:9/api/embeddings")      # never reach a real Ollama: the tests count vectors
         cls.proc = subprocess.Popen([sys.executable, "-u", str(VAULT), "--port", str(cls.port), "--db", str(cls.db)],
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         for _ in range(80):
             try:
                 call(cls.port, "GET", "/"); break
@@ -112,6 +113,36 @@ class Backend(VaultCase):
     def test_forget_all_empties_the_store_vectors_and_search(self):
         self.assertEqual(call(self.port, "POST", "/forget", {"all": True, "expect": 9})[1], {"deleted": 9})
         self.assertEqual(call(self.port, "GET", "/count")[1]["count"], 0); self.assertEqual(self.vectors(), 0)
+
+
+class LateEmbedding(unittest.TestCase):
+    """The embedding runs after /remember has answered. If the person forgets the memory while it runs, no vector may be written."""
+    def test_a_vector_that_arrives_after_the_memory_was_forgotten_is_not_stored(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        class Slow(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0))); time.sleep(1.5)
+                body = json.dumps({"embedding": [0.1, 0.2, 0.3]}).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            def log_message(self, *a): pass
+        srv = HTTPServer(("127.0.0.1", 0), Slow); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        tmp = tempfile.mkdtemp(prefix="eb_late_"); db = Path(tmp) / "v.db"; port = _free_port()
+        env = dict(os.environ, ECHO_BLOOM_EMBED_URL=f"http://127.0.0.1:{srv.server_address[1]}/api/embeddings")
+        proc = subprocess.Popen([sys.executable, "-u", str(VAULT), "--port", str(port), "--db", str(db)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        self.addCleanup(lambda: (proc.kill(), proc.wait()))
+        for _ in range(80):
+            try: call(port, "GET", "/"); break
+            except Exception: time.sleep(0.25)
+        else: self.fail("vault did not start")
+        st, kept = call(port, "POST", "/remember", {"content": "a memory to keep", "layer": "chat", "author": "Ada"})
+        st, gone = call(port, "POST", "/remember", {"content": "a memory to forget", "layer": "temp", "author": "Ada"})
+        self.assertEqual(call(port, "POST", "/forget", {"layer": "temp", "expect": 1})[0], 200)       # forgotten while its embedding is still in flight
+        time.sleep(4.0)                                                                                 # both embeddings have now arrived
+        con = sqlite3.connect(db)
+        ids = {r[0] for r in con.execute("SELECT memory_id FROM memory_vectors")}; con.close()
+        self.assertIn(kept["id"], ids)                                                                  # the kept memory got its vector (the fake works)
+        self.assertNotIn(gone["id"], ids)                                                               # the forgotten one did not
 
 
 class AppRoutes(VaultCase):
