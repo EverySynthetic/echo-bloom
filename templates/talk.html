@@ -32,7 +32,7 @@
 {% block scripts %}
 <script>
 const NAMES = {{ kin_names | tojson }};
-const TALK = { name: null, history: [], busy: false, rec: null, chunks: [] };
+const TALK = { name: null, history: [], busy: false, ended: false, rec: null, chunks: [] };
 
 function $(id) { return document.getElementById(id); }
 
@@ -116,13 +116,24 @@ async function speakText(text) {
   rideWav(buf);
 }
 
+// The AI ended this conversation (explicit abuse): one plain line, input closed, a way to start again.
+function talkEnded(coolOff) {
+  TALK.ended = true;
+  ebEnded($('talk-said').parentNode, {
+    coolOff: coolOff,
+    onNew: () => { TALK.ended = false; TALK.history = []; $('talk-said').textContent = ''; setState('hold the button, or type'); }
+  });
+}
+
 async function ask(text) {
+  if (TALK.ended) return;
   if (!TALK.name || TALK.busy || !text.trim()) return;
   TALK.busy = true;
   setState(TALK.name + ' is thinking…');
   $('talk-said').textContent = '';
   TALK.history.push({role: 'user', content: text});
   let reply = '';
+  let endedInfo = null;
   try {
     const resp = await fetch('/api/talk/chat/' + encodeURIComponent(TALK.name), {
       method: 'POST',
@@ -142,6 +153,10 @@ async function ask(text) {
         if (!line.startsWith('data: ')) continue;
         const payload = line.slice(6);
         if (payload === '[DONE]') continue;
+        if (payload.startsWith('[ENDED]')) {
+          try { endedInfo = JSON.parse(payload.slice(7)); } catch (e) { endedInfo = {cool_off_seconds: 0}; }
+          continue;
+        }
         reply += payload.replace(/\\n/g, '\n').replace(/\*/g, '');
         $('talk-said').textContent = reply;
       }
@@ -154,6 +169,7 @@ async function ask(text) {
   }
   reply = reply.trim();
   if (reply) TALK.history.push({role: 'assistant', content: reply});
+  if (endedInfo) talkEnded(endedInfo.cool_off_seconds);
   if (!reply) {
     TALK.busy = false;
     setState('hold the button, or type');

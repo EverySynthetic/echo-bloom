@@ -325,3 +325,36 @@ if (document.querySelector('.dashboard')) {
   });
   if (window.location.hash === '#report') openReport();
 })();
+
+/* ── The AI ended the conversation (quiet-watcher E8) ───────────────────────────
+ * One plain line and a way to start again. No lockout: coolOff is 0 unless the product sets a wait,
+ * and the server sends it with the event. Nothing here is sent anywhere.
+ *   ebEnded(container, {coolOff: seconds, text: 'This conversation was ended.', onNew: fn})
+ * Returns the element it added; calling onNew clears it. */
+window.ebEnded = function (container, opts) {
+  opts = opts || {};
+  const wrap = document.createElement('div');
+  wrap.className = 'eb-ended';
+  wrap.setAttribute('role', 'status');
+  const line = document.createElement('div');
+  line.className = 'eb-ended-line';
+  line.textContent = opts.text || 'This conversation was ended.';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'eb-ended-new';
+  wrap.appendChild(line);
+  wrap.appendChild(btn);
+  container.appendChild(wrap);
+  let left = Math.max(0, parseInt(opts.coolOff, 10) || 0);
+  const paint = () => {
+    btn.disabled = left > 0;
+    btn.textContent = left > 0 ? 'New conversation in ' + left + 's' : 'New conversation';
+  };
+  paint();
+  if (left > 0) {
+    const t = setInterval(() => { left -= 1; paint(); if (left <= 0) clearInterval(t); }, 1000);
+  }
+  btn.addEventListener('click', () => { if (left > 0) return; wrap.remove(); if (opts.onNew) opts.onNew(); });
+  if (container.scrollTop !== undefined) container.scrollTop = 99999;
+  return wrap;
+};

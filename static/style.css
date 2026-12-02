@@ -2958,3 +2958,9 @@ a.install-btn {
 .selfcheck-fix     { font-size: 12px; line-height: 1.6; }
 .selfcheck-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .selfcheck-text    { width: 100%; box-sizing: border-box; margin-top: 8px; font-family: monospace; font-size: 11px; }
+
+/* The AI ended the conversation (E8): one plain line and a button. */
+.eb-ended { margin: 14px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; text-align: center; }
+.eb-ended-line { margin-bottom: 8px; opacity: .85; }
+.eb-ended-new { cursor: pointer; }
+.eb-ended-new:disabled { cursor: default; opacity: .6; }

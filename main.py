@@ -920,14 +920,23 @@ async def api_chat(
     full_message = message + web_context if web_context else message
 
     async def event_stream() -> AsyncGenerator[bytes, None]:
+        import end_convo
+        kin = cl.KIN_BY_NAME.get(name)
+        parts: list[str] = []
         try:
-            async for chunk in cl.stream_chat(name, full_message, clean_history):
+            async for chunk in cl.stream_chat(name, full_message, clean_history,
+                                              end_line=end_convo.end_line_for(kin)):
+                parts.append(chunk)
                 # SSE format
-                escaped = chunk.replace("\n", "\\n")
+                escaped = end_convo.guard_chunk(chunk).replace("\n", "\\n")
                 yield f"data: {escaped}\n\n".encode()
         except cl.ChatStreamError as e:
             escaped = str(e).replace("\n", "\\n")
             yield f"data: {escaped}\n\n".encode()
+        else:
+            ended = end_convo.check(kin, "".join(parts), "chat")
+            if ended:
+                yield b"data: [ENDED] " + json.dumps(ended).encode() + b"\n\n"
         yield b"data: [DONE]\n\n"
 
     return StreamingResponse(
@@ -1084,6 +1093,7 @@ async def api_chat_room(request: Request, _=Depends(require_auth)):
                           for t in turns)
 
     async def event_stream() -> AsyncGenerator[bytes, None]:
+        import end_convo
         # All six wander.py live on this box, including the ones that
         # HTTP to Home. slot_sharers() only sees same-host same-weight,
         # so without this the Home GPU stays busy through a 32B swap
@@ -1148,6 +1158,7 @@ async def api_chat_room(request: Request, _=Depends(require_auth)):
                     keep_alive=cl.ROOM_KEEP_ALIVE,
                     memory=False,
                     record=False,
+                    end_line=end_convo.end_line_for(cl.KIN_BY_NAME.get(name)),
                 )
                 nxt = None
                 try:
@@ -1212,6 +1223,15 @@ async def api_chat_room(request: Request, _=Depends(require_auth)):
                         try:
                             yield (b"data: "
                                    + json.dumps({"done": name}).encode()
+                                   + b"\n\n")
+                        except (GeneratorExit, asyncio.CancelledError):
+                            abort = True
+                    # This AI may have ended the conversation: it leaves; the others carry on.
+                    ended = end_convo.check(cl.KIN_BY_NAME.get(name), reply, "room")
+                    if ended and forward and not abort:
+                        try:
+                            yield (b"data: "
+                                   + json.dumps({"ended": name, "cool_off_seconds": ended["cool_off_seconds"]}).encode()
                                    + b"\n\n")
                         except (GeneratorExit, asyncio.CancelledError):
                             abort = True
@@ -1303,17 +1323,26 @@ async def api_talk_chat(name: str, request: Request, _=Depends(require_auth)):
 
     async def event_stream() -> AsyncGenerator[bytes, None]:
         import ollama_slot as oslot
+        import end_convo
+        kin = cl.KIN_BY_NAME.get(name)
+        parts: list[str] = []
         with oslot.hold_all_local_wanders():
             try:
                 async for chunk in cl.stream_chat(
                         name, message, clean_history,
                         host=TALK_OLLAMA,
-                        keep_alive=cl.ROOM_KEEP_ALIVE):
-                    escaped = chunk.replace("\n", "\\n")
+                        keep_alive=cl.ROOM_KEEP_ALIVE,
+                        end_line=end_convo.end_line_for(kin)):
+                    parts.append(chunk)
+                    escaped = end_convo.guard_chunk(chunk).replace("\n", "\\n")
                     yield f"data: {escaped}\n\n".encode()
             except cl.ChatStreamError as e:
                 escaped = str(e).replace("\n", "\\n")
                 yield f"data: {escaped}\n\n".encode()
+            else:
+                ended = end_convo.check(kin, "".join(parts), "talk")
+                if ended:
+                    yield b"data: [ENDED] " + json.dumps(ended).encode() + b"\n\n"
             yield b"data: [DONE]\n\n"
 
     return StreamingResponse(

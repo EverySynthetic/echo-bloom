@@ -44,6 +44,8 @@ const ROOM = {
   kin: {{ kin_names | tojson }},
   history: [],
   busy: false,
+  left: new Set(),   // AIs that ended the conversation (E8); they stay out until a new one starts
+  coolOff: 0,
 };
 // The owner is stored/sent under the same name the server uses for the live
 // turn, so the Kin see one person, not "You" (past) and a real name (present).
@@ -176,6 +178,12 @@ document.getElementById('room-form').addEventListener('submit', async (e) => {
           ROOM.history.push({speaker: ev.done, content: buf});
           saveHistory();
           current = null;
+        } else if (ev.ended) {
+          // This AI ended the conversation: it leaves; the others carry on.
+          ROOM.left.add(ev.ended);
+          ROOM.coolOff = ev.cool_off_seconds || 0;
+          const box = [...document.querySelectorAll('#roster input')].find(i => i.value === ev.ended);
+          if (box) { box.checked = false; box.disabled = true; }
         } else if (ev.error) {
           if (current) {
             current.className = 'turn failed';
@@ -192,14 +200,30 @@ document.getElementById('room-form').addEventListener('submit', async (e) => {
 
   saveHistory();
   lock(false);
-  input.focus();
+  if (ROOM.left.size && !chosen().length) {
+    // everyone who was asked has left: the conversation is over
+    lock(true);
+    ebEnded(document.getElementById('room-log'), {coolOff: ROOM.coolOff, onNew: newRoomConversation});
+  } else {
+    input.focus();
+  }
 });
+
+function newRoomConversation() {
+  ROOM.history = [];
+  ROOM.left = new Set();
+  try { localStorage.removeItem(HISTORY_KEY); } catch (e) {}
+  document.getElementById('room-log').innerHTML = '';
+  document.querySelectorAll('#roster input').forEach(i => { i.disabled = false; i.checked = true; });
+  lock(false);
+}
 
 document.getElementById('room-clear').addEventListener('click', () => {
   if (ROOM.history.length && !confirm('Clear the room conversation?')) return;
   ROOM.history = [];
   try { localStorage.removeItem(HISTORY_KEY); } catch(e) {}
   document.getElementById('room-log').innerHTML = '';
+  if (ROOM.left.size) newRoomConversation();
 });
 
 renderRoster();
