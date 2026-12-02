@@ -107,45 +107,63 @@ def derive_block(state):
 def _run(cmd):
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-        return p.returncode, p.stdout
+        return p.returncode, p.stdout + (("\n" + p.stderr) if p.stderr else "")
     except Exception:
         return None, ""
 
 
-def probe_state(cfg, run=_run, os_name=None, platform=None):
-    """Read what this machine actually runs. Every failure to read is None (carried as ON)."""
+def probe_state(cfg, run=_run, os_name=None, platform=None, agents_dir=None):
+    """Read what this machine actually runs. Anything we cannot read for certain is None (carried as ON).
+
+    Only an explicit "this unit is not there / is disabled" may say False. An empty answer, a bus error,
+    a timeout or a command that is missing is "unknown", never "off".
+    """
     os_name = os_name or os.name
     platform = platform or sys.platform
     kin_count = len([k for k in (cfg.get("kin") or []) if isinstance(k, dict)]) if isinstance(cfg, dict) else 0
     st = {"wander": None, "reflection": None, "pulse": None, "kin_count": kin_count}
 
     if os_name == "nt":
-        # Windows: no timers. main.py starts the roundtable (wander) once an AI exists; nothing schedules
-        # the nightly note or the pulse, so those are genuinely off today.
-        st.update(wander=kin_count > 0, reflection=False, pulse=False)
+        # Windows: main.py starts the roundtable (wander) once an AI exists. Whether the nightly note or the
+        # pulse are scheduled has never been read from a real Windows machine, so they stay unknown (ON)
+        # until a VM run shows what Get-ScheduledTask / the Startup folder really hold.
+        st["wander"] = kin_count > 0
         return st
 
     if platform == "darwin":
-        rc, out = run(["launchctl", "list"])
-        if rc is None:
-            return st
-        labels = out
         prefix = os.environ.get("LAUNCHD_PREFIX", "com.everysynthetic.echobloom")
-        st["wander"] = f"{prefix}.wander" in labels
-        st["reflection"] = f"{prefix}.reflect" in labels
-        st["pulse"] = f"{prefix}.pulse" in labels
+        agents = Path(agents_dir) if agents_dir else Path.home() / "Library/LaunchAgents"
+        rc, loaded = run(["launchctl", "list"])
+        try:
+            installed = {p.name for p in agents.iterdir()} if agents.is_dir() else None
+        except OSError:
+            installed = None
+
+        def mac(label):
+            if installed is not None and f"{label}.plist" in installed:
+                return True                      # installed counts, loaded or not yet
+            if rc is None or installed is None:
+                return None                      # cannot tell
+            return label in loaded               # absent file: on only if something loaded it anyway
+
+        st["wander"] = mac(f"{prefix}.wander")
+        st["reflection"] = mac(f"{prefix}.reflect")
+        st["pulse"] = mac(f"{prefix}.pulse")
         return st
 
     def enabled(unit):
         rc, out = run(["systemctl", "--user", "is-enabled", unit])
         if rc is None:
             return None
-        text = out.strip()
-        if text in ("enabled", "enabled-runtime", "static", "alias", "linked", "indirect", "generated"):
+        lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        first = lines[0] if lines else ""
+        if first in ("enabled", "enabled-runtime", "static", "alias", "linked", "indirect", "generated"):
             return True
-        if text in ("disabled", "masked", "not-found"):
+        if first in ("disabled", "masked", "masked-runtime", "not-found"):
             return False
-        return None if rc not in (0, 1) else (rc == 0)
+        if "No such file or directory" in out or "does not exist" in out or "not-found" in out:
+            return False                          # systemd says this unit is not installed
+        return None                               # empty output, bus not reachable, anything else
 
     st["wander"] = enabled("echo_bloom_wander.service")
     st["reflection"] = enabled("echo_bloom_reflect.timer")
@@ -206,6 +224,13 @@ def migrate(path=CONFIG_PATH, state=None, probe=None):
     if state is None:
         state = (probe or probe_state)(cfg)
     _backup(path)
+    # Something else (wander settings, the wizard) may have written the file while we probed. Read it again
+    # now and add only our two blocks to what is there, so their change is not lost.
+    cfg, problem = _read(path)
+    if problem:
+        return problem
+    if has_block(cfg):
+        return "already-recorded"
     new = dict(cfg)
     new.update(derive_block(state))
     _atomic_write(path, new)
@@ -219,10 +244,15 @@ def fresh(path=CONFIG_PATH):
         return problem
     if has_block(cfg):
         return "already-recorded"
-    new = dict(cfg)
-    new.update(fresh_block())
     if problem != "missing":
         _backup(path)
+    cfg, problem = _read(path)                    # re-read just before writing; keep a concurrent change
+    if problem == "unreadable":
+        return problem
+    if has_block(cfg):
+        return "already-recorded"
+    new = dict(cfg)
+    new.update(fresh_block())
     _atomic_write(path, new)
     return "fresh"
 
@@ -241,10 +271,16 @@ def set_switch(path, group, key, value):
     if problem:
         raise RuntimeError("kin_config.json could not be read, so nothing was changed" if problem == "unreadable"
                            else "kin_config.json does not exist yet")
+    derived = None
     if not has_block(cfg):
         # Writing one switch must not flip the others from "as before" to "off": record real state first.
         _backup(path)
-        cfg.update(derive_block(probe_state(cfg)))
+        derived = derive_block(probe_state(cfg))
+    cfg, problem = _read(path)                    # re-read just before writing; keep a concurrent change
+    if problem:
+        raise RuntimeError("kin_config.json could not be read, so nothing was changed")
+    if not has_block(cfg) and derived is not None:
+        cfg.update(derived)
     cfg.setdefault(group, {})
     if not isinstance(cfg[group], dict):
         cfg[group] = {}

@@ -97,16 +97,49 @@ class Probe(unittest.TestCase):
         b = extras.derive_block(st)
         self.assertTrue(b["extras"]["wander"])
 
-    def test_windows_wander_follows_whether_an_ai_exists_and_nothing_is_scheduled(self):
+    def test_windows_wander_follows_whether_an_ai_exists_and_the_schedule_is_unknown(self):
         st = extras.probe_state({"kin": KIN}, os_name="nt")
-        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (True, False, False))
-        st = extras.probe_state({"kin": []}, os_name="nt")
-        self.assertFalse(st["wander"])
+        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (True, None, None))
+        self.assertFalse(extras.probe_state({"kin": []}, os_name="nt")["wander"])
+        b = extras.derive_block(st)
+        self.assertTrue(b["extras"]["reflection"] and b["extras"]["pulse"])      # unknown carried as ON
 
-    def test_mac_reads_launchctl_labels(self):
-        out = "123\t0\tcom.everysynthetic.echobloom.wander\n-\t0\tcom.everysynthetic.echobloom.pulse\n"
-        st = extras.probe_state({"kin": KIN}, run=lambda c: (0, out), os_name="posix", platform="darwin")
-        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (True, False, True))
+    def test_linux_empty_or_bus_error_output_is_unknown_whatever_the_exit_code(self):
+        for rc, out in ((1, ""), (0, ""), (1, "Failed to connect to bus: No medium found\n"), (3, "inactive\n")):
+            st = extras.probe_state({"kin": KIN}, run=lambda c, rc=rc, out=out: (rc, out), os_name="posix", platform="linux")
+            self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (None, None, None), (rc, out))
+
+    def test_linux_only_the_explicit_words_mean_off(self):
+        for out in ("disabled\n", "masked\n", "not-found\n",
+                    "Failed to get unit file state for echo_bloom_wander.service: No such file or directory\n"):
+            st = extras.probe_state({"kin": KIN}, run=lambda c, out=out: (1, out), os_name="posix", platform="linux")
+            self.assertIs(st["wander"], False, out)
+
+    def _mac(self, plists, listed, agents_exist=True, launchctl_ok=True):
+        d = Path(tempfile.mkdtemp(prefix="eb_agents_"))
+        if not agents_exist:
+            d = d / "missing"
+        else:
+            for n in plists:
+                (d / f"com.everysynthetic.echobloom.{n}.plist").write_text("<plist/>")
+        out = "".join(f"1\t0\tcom.everysynthetic.echobloom.{n}\n" for n in listed)
+        run = (lambda c: (0, out)) if launchctl_ok else (lambda c: (None, ""))
+        return extras.probe_state({"kin": KIN}, run=run, os_name="posix", platform="darwin", agents_dir=d)
+
+    def test_mac_an_installed_plist_counts_even_if_not_loaded_yet(self):
+        st = self._mac(plists=["wander", "reflect", "pulse"], listed=[])
+        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (True, True, True))
+
+    def test_mac_off_only_when_no_plist_and_nothing_loaded(self):
+        st = self._mac(plists=["pulse"], listed=[])
+        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (False, False, True))
+
+    def test_mac_loaded_without_a_plist_still_counts_and_unreadable_is_unknown(self):
+        self.assertTrue(self._mac(plists=[], listed=["wander"])["wander"])
+        st = self._mac(plists=[], listed=[], agents_exist=False)
+        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (None, None, None))
+        st = self._mac(plists=[], listed=[], launchctl_ok=False)
+        self.assertIsNone(st["wander"])
 
 
 class Migrate(unittest.TestCase):
@@ -172,6 +205,39 @@ class Migrate(unittest.TestCase):
         after = json.loads(p.read_text())
         for k, v in odd.items():
             self.assertEqual(after[k], v)
+
+
+class ConcurrentWrite(unittest.TestCase):
+    """Something else (wander settings, the wizard) writes kin_config.json while we probe: its change must survive."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="eb_extras_")
+        self.p = cfg_file(self.d, {"kin": KIN})
+
+    def edit_during(self, key, value):
+        def probe(cfg):
+            c = json.loads(self.p.read_text()); c[key] = value; self.p.write_text(json.dumps(c))
+            return {"wander": True, "reflection": True, "pulse": True, "kin_count": 1}
+        return probe
+
+    def test_migrate_keeps_a_change_made_while_it_was_probing(self):
+        self.assertEqual(extras.migrate(self.p, probe=self.edit_during("wander_roots", ["/home/a/books"])), "migrated")
+        c = json.loads(self.p.read_text())
+        self.assertEqual(c["wander_roots"], ["/home/a/books"]); self.assertIn("extras", c)
+
+    def test_migrate_stands_down_if_a_block_appeared_meanwhile(self):
+        probe = self.edit_during("extras", {"wander": False, "reflection": False, "naming_ritual": False,
+                                            "more_ais": False, "news": False, "pulse": False})
+        self.assertEqual(extras.migrate(self.p, probe=probe), "already-recorded")
+        self.assertFalse(json.loads(self.p.read_text())["extras"]["wander"])
+
+    def test_set_switch_keeps_a_change_made_while_it_probed(self):
+        def probe(cfg):
+            c = json.loads(self.p.read_text()); c["wander_web"] = False; self.p.write_text(json.dumps(c))
+            return {"wander": True, "reflection": True, "pulse": True, "kin_count": 1}
+        with mock.patch.object(extras, "probe_state", probe):
+            extras.set_switch(self.p, "extras", "news", False)
+        c = json.loads(self.p.read_text())
+        self.assertFalse(c["wander_web"]); self.assertFalse(c["extras"]["news"]); self.assertTrue(c["extras"]["wander"])
 
 
 class Fresh(unittest.TestCase):
