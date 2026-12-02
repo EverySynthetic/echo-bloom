@@ -519,6 +519,13 @@ def try_web_fetch(last_thought, last_thought_id=None):
     if is_health_topic(topic):
         resolvers.append(fetch_pubmed)
 
+    # The topic leaves this computer the moment a resolver runs, whether or not anything comes back.
+    # So the line is written HERE, once, naming the services asked, not after the results.
+    _SERVICE = {"fetch_gutenberg": "Project Gutenberg", "fetch_wikipedia": "Wikipedia", "fetch_arxiv": "arXiv",
+                "fetch_sep": "Stanford Encyclopedia of Philosophy", "fetch_pubmed": "PubMed"}
+    asked = ", ".join(_SERVICE.get(getattr(r, "__name__", ""), getattr(r, "__name__", "a website")) for r in resolvers)
+    _away.record(KIN_NAME, "looked something up on the web", f"{topic} (asked: {asked})")
+
     docs = []
     for resolver in resolvers:
         try:
@@ -534,7 +541,6 @@ def try_web_fetch(last_thought, last_thought_id=None):
 
     sources = ", ".join(d.source for d in docs)
     log(f"  reaching beyond the walls: {topic} -> {sources}")
-    _away.record(KIN_NAME, "looked something up on the web", f"{topic} ({sources})")
     for doc in docs:
         save_discovery(SPACE, KIN_NAME, topic, doc, source_thought_id=last_thought_id)
 

@@ -105,24 +105,45 @@ class ActingPoints(unittest.TestCase):
         self.assertEqual([(r["actor"], r["action"]) for r in rows], [("Ada", "read a file")])
         self.assertEqual(rows[0]["detail"], "/tmp/eb_away_secret_file.txt"); self.assertNotIn("SECRET", json.dumps(rows))
 
-    def test_wander_looking_something_up_writes_a_line_with_the_sources(self):
-        rows, p, _ = run_in_box("""
+    WEB_SETUP = """
             sys.argv = ['wander.py', '--kin', 'Ada']
             import wander
             from types import SimpleNamespace as NS
             wander.extract_topic = lambda t: 'rivers'
-            wander.is_health_topic = lambda t: False
-            doc = NS(source='Wikipedia')
-            wander.fetch_gutenberg = lambda t: None; wander.fetch_arxiv = lambda t: None; wander.fetch_sep = lambda t: None
-            wander.fetch_wikipedia = lambda t: doc
+            wander.is_health_topic = lambda t: %s
+            wander.fetch_gutenberg = lambda t: %s; wander.fetch_arxiv = lambda t: None; wander.fetch_sep = lambda t: None
+            wander.fetch_wikipedia = lambda t: %s
+            wander.fetch_pubmed = lambda t: None
+            for n in ('fetch_gutenberg', 'fetch_arxiv', 'fetch_sep', 'fetch_wikipedia', 'fetch_pubmed'):
+                getattr(wander, n).__name__ = n
             wander.save_discovery = lambda *a, **k: None
             wander.think_about_discoveries = lambda docs, topic: 'web thought'
             wander.save_thought = lambda *a, **k: None
             wander.try_web_fetch('a thought about rivers')
-        """)
+    """
+
+    def test_wander_looking_something_up_writes_one_line_naming_the_topic_and_the_services_asked(self):
+        rows, p, _ = run_in_box(self.WEB_SETUP % ("False", "None", "NS(source='Wikipedia')"))
         self.assertEqual(p.returncode, 0, p.stderr[-800:])
         self.assertEqual([(r["actor"], r["action"]) for r in rows], [("Ada", "looked something up on the web")])
-        self.assertIn("rivers", rows[0]["detail"]); self.assertIn("Wikipedia", rows[0]["detail"])
+        d = rows[0]["detail"]
+        self.assertIn("rivers", d)
+        for svc in ("Project Gutenberg", "Wikipedia", "arXiv", "Stanford Encyclopedia of Philosophy"):
+            self.assertIn(svc, d)
+        self.assertNotIn("PubMed", d)                                  # only asked for health topics
+
+    def test_a_lookup_that_finds_nothing_is_still_logged_because_the_topic_was_still_sent(self):
+        rows, p, _ = run_in_box(self.WEB_SETUP % ("False", "None", "None"))
+        self.assertEqual(p.returncode, 0, p.stderr[-800:])
+        self.assertEqual(len(rows), 1); self.assertIn("rivers", rows[0]["detail"]); self.assertIn("Wikipedia", rows[0]["detail"])
+
+    def test_a_health_topic_names_pubmed_too(self):
+        rows, p, _ = run_in_box(self.WEB_SETUP % ("True", "None", "None"))
+        self.assertIn("PubMed", rows[0]["detail"])
+
+    def test_a_lookup_with_no_topic_sends_nothing_and_logs_nothing(self):
+        rows, p, _ = run_in_box(self.WEB_SETUP.replace("lambda t: 'rivers'", "lambda t: ''") % ("False", "None", "None"))
+        self.assertEqual(rows, [])
 
     def test_reflect_writes_a_line_only_when_the_note_was_saved(self):
         code = """
@@ -187,6 +208,63 @@ class ActingPoints(unittest.TestCase):
             s = (ROOT / "scripts" / f"{fn}.py").read_text()
             self.assertIn("import away_log as _away", s, fn)
             self.assertIn("class _away:", s, fn)            # the no-op fallback
+
+
+class CallSiteCompleteness(unittest.TestCase):
+    """The page promises to list what the AI did on its own. That holds only if every place that sends
+    something out of this process either writes a line or is on this list with the reason it need not.
+    A new fetch, post or email added to an acting script without one of those fails here."""
+    ACTING = ("wander", "wander_fetch", "reflect", "bedtime", "roundtable", "pulse")
+    OUTBOUND = __import__("re").compile(r"\b(requests\.(get|post|put|delete|request|head|Session)|urlopen|urllib\.request|smtplib|aiohttp|httpx)\b")
+    # (script.function): why no line of its own
+    ALLOW = {
+        "wander.fetch_wikipedia": "a resolver; try_web_fetch writes the line before calling it (tested below)",
+        "wander.fetch_sep": "a resolver; try_web_fetch writes the line before calling it",
+        "wander.fetch_pubmed": "a resolver; try_web_fetch writes the line before calling it",
+        "wander_fetch._get": "the Gutenberg/arXiv resolvers' request; try_web_fetch writes the line first",
+        "wander.call_ollama": "the AI's own model on this person's Ollama, not a third party",
+        "wander.save_thought": "this computer's own memory store",
+        "reflect.get_entries": "this computer's own memory store (read)",
+        "reflect.pick_model": "this computer's own Ollama (read)",
+        "reflect.write_reflection": "the AI's own model on this person's Ollama",
+        "reflect.save": "this computer's own memory store; main() writes the line after a successful save",
+        "bedtime.ask_one_kin": "the AI's own model on this person's Ollama",
+        "roundtable.ask_kin_to_share": "the AI's own model on this person's Ollama",
+        "roundtable.ask_kin_to_respond": "the AI's own model on this person's Ollama",
+        "pulse.sample": "this computer's own Ollama status",
+        "pulse.write_to_vault": "this computer's own memory store",
+    }
+
+    def outbound_functions(self):
+        import ast
+        found = {}
+        for name in self.ACTING:
+            src = (ROOT / "scripts" / f"{name}.py").read_text()
+            lines = src.splitlines()
+            for fn in (n for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+                seg = "\n".join(lines[fn.lineno - 1:fn.end_lineno])
+                # only this function's own body, not nested defs
+                for inner in (n for n in ast.walk(fn) if n is not fn and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+                    seg = seg.replace("\n".join(lines[inner.lineno - 1:inner.end_lineno]), "")
+                if self.OUTBOUND.search(seg):
+                    found[f"{name}.{fn.name}"] = "_away.record" in seg
+        return found
+
+    def test_every_outbound_call_logs_or_is_listed_with_a_reason(self):
+        for fn, logs in self.outbound_functions().items():
+            self.assertTrue(logs or fn in self.ALLOW,
+                            f"{fn} sends something out and writes no away_log line; log it, or add it to ALLOW with the reason")
+
+    def test_the_list_has_no_stale_entries(self):
+        live = self.outbound_functions()
+        for fn in self.ALLOW:
+            self.assertIn(fn, live, f"{fn} is on the allow list but no longer makes an outbound call; remove it")
+            self.assertFalse(live[fn], f"{fn} now logs by itself; take it off the allow list")
+
+    def test_the_web_lookup_is_logged_before_any_resolver_runs(self):
+        s = (ROOT / "scripts" / "wander.py").read_text()
+        body = s[s.index("def try_web_fetch"):s.index("def strip_think_tags")]
+        self.assertLess(body.index("_away.record"), body.index("for resolver in resolvers"))
 
 
 class Routes(unittest.TestCase):
