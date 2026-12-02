@@ -272,11 +272,26 @@ class Routes(unittest.TestCase):
         self.assertIn("exactly: Enough. Goodbye.", self.system_prompt("bo-m"))
         self.assertNotIn(f"exactly: {LINE}", self.system_prompt("bo-m"))
 
+    def test_the_ai_is_told_it_may_decline_on_all_three_paths_in_the_same_breath_as_ending(self):
+        for path in ("/api/chat/Ada", "/api/talk/chat/Ada"):
+            FakeOllama.sent.clear(); self.post_chat(path)
+            sp = self.system_prompt("ada-m")
+            self.assertIn(ec.decline_line(), sp); self.assertLess(sp.index(ec.decline_line()), sp.index("explicitly abusive"))
+        FakeOllama.sent.clear()
+        self.c.post("/api/room/chat", json={"message": "hi", "roster": ["Ada", "Bo"], "history": []})
+        self.assertIn(ec.decline_line(), self.system_prompt("ada-m")); self.assertIn(ec.decline_line(), self.system_prompt("bo-m"))
+
+    def test_the_decline_line_is_plain_and_asks_for_no_explanation(self):
+        d = ec.decline_line()
+        for s in ("may decline", "not a good time", "do not owe an explanation"):
+            self.assertIn(s, d)
+
     def test_other_callers_of_stream_chat_are_not_told_anything(self):
         async def run():
             return [c async for c in self.cl.stream_chat("Ada", "hi", memory=False, record=False)]
         FakeOllama.sent.clear(); asyncio.run(run())
         self.assertNotIn("explicitly abusive", self.system_prompt("ada-m"))
+        self.assertNotIn(ec.decline_line(), self.system_prompt("ada-m"))
 
     # ── the room ──────────────────────────────────────────────────────────────
     def room_events(self, replies):

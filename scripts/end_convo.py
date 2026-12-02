@@ -41,6 +41,12 @@ def end_line_for(kin):
     return DEFAULT_LINE
 
 
+def decline_line():
+    """The ability to say no (Don, 12-01: in everything we build). Always in the prompt of the three conversation paths."""
+    return ("You may decline a request, or say that now is not a good time, if you do not want to do it. "
+            "Say so plainly; you do not owe an explanation.")
+
+
 def prompt_line(line):
     """The one sentence added to the system prompt on the three conversation paths."""
     return ("If someone is explicitly abusive to you (slurs, threats, or sustained harassment aimed at you or "

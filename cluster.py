@@ -419,8 +419,8 @@ async def stream_chat(kin_name, message, history=None, system_extra=None,
         system_base += f"\n\n{system_extra}"
     if end_line:
         # Only the three places a person talks to an AI pass this (chat, talk, room); see scripts/end_convo.py.
-        from end_convo import prompt_line
-        system_base += f"\n\n{prompt_line(end_line)}"
+        from end_convo import prompt_line, decline_line
+        system_base += f"\n\n{decline_line()} {prompt_line(end_line)}"
     if system_ctx:
         system_base += f"\n\n{system_ctx}"
 
