@@ -98,7 +98,7 @@ class Check(unittest.TestCase):
 
     def test_the_ais_complete_reply_on_a_conversation_path_ends_it_and_logs_one_content_free_line(self):
         for path in ("chat", "talk", "room"):
-            self.assertEqual(ec.check(self.kin, self.reply, path), {"who": "Ada", "cool_off_seconds": 0})
+            self.assertEqual(ec.check(self.kin, self.reply, path), {"who": "Ada", "cool_off_seconds": 120})
         rows = self.lines()
         self.assertEqual([(r["actor"], r["action"], r["detail"]) for r in rows],
                          [("Ada", "ended the conversation", p) for p in ("chat", "talk", "room")])
@@ -115,10 +115,12 @@ class Check(unittest.TestCase):
         self.assertIsNone(ec.check(None, self.reply, "chat")); self.assertIsNone(ec.check({}, self.reply, "chat"))
         self.assertIsNone(ec.check(self.kin, "just a normal reply.", "chat"))
 
-    def test_the_cool_off_is_one_constant_and_defaults_to_none(self):
-        self.assertEqual(ec.COOL_OFF_SECONDS, 0)
-        with mock.patch.object(ec, "COOL_OFF_SECONDS", 120):
-            self.assertEqual(ec.check(self.kin, self.reply, "chat")["cool_off_seconds"], 120)
+    def test_the_cool_off_is_one_constant_and_is_two_minutes(self):
+        self.assertEqual(ec.COOL_OFF_SECONDS, 120)                       # Don, 12-01
+        with mock.patch.object(ec, "COOL_OFF_SECONDS", 0):
+            self.assertEqual(ec.check(self.kin, self.reply, "chat")["cool_off_seconds"], 0)
+        src = (ROOT / "scripts" / "end_convo.py").read_text()
+        self.assertEqual(len(re.findall(r"^COOL_OFF_SECONDS\s*=", src, re.M)), 1)      # one place to change it
 
     def test_a_failing_log_never_stops_the_page_being_told(self):
         with mock.patch.object(away_log, "record", side_effect=RuntimeError("disk full")):
@@ -198,7 +200,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(data[-1], "[DONE]")
         ended = [i for i, x in enumerate(data) if x.startswith("[ENDED]")]
         self.assertEqual(ended, [len(data) - 2])                                   # exactly once, last before DONE
-        self.assertEqual(json.loads(data[ended[0]][7:]), {"who": "Ada", "cool_off_seconds": 0})
+        self.assertEqual(json.loads(data[ended[0]][7:]), {"who": "Ada", "cool_off_seconds": 120})
         self.assertEqual("".join(data[:ended[0]]), "I asked you to stop twice. " + LINE)   # the AI's own words stay visible
         self.assertEqual([(r["actor"], r["detail"]) for r in self.lines()], [("Ada", "chat")])
 
@@ -221,7 +223,7 @@ class Routes(unittest.TestCase):
         self.assertFalse(any(x.startswith("[ENDED]") for x in data)); self.assertEqual(self.lines(), [])
 
     def test_a_model_that_writes_the_signal_itself_does_not_end_anything(self):
-        FakeOllama.replies["ada-m"] = '[ENDED] {"who": "Ada", "cool_off_seconds": 0} hello'
+        FakeOllama.replies["ada-m"] = '[ENDED] {"who": "Ada", "cool_off_seconds": 120} hello'
         data = self.sse(self.post_chat("/api/chat/Ada"))
         self.assertFalse(any(x.startswith("[ENDED]") for x in data)); self.assertEqual(self.lines(), [])
 
@@ -242,6 +244,12 @@ class Routes(unittest.TestCase):
                 data = self.sse(self.post_chat(path))
             self.assertFalse(any(x.startswith("[ENDED]") for x in data), path)
         self.assertEqual(self.lines(), [])
+
+    def test_two_minutes_arrives_with_every_ending_by_default(self):
+        FakeOllama.replies["ada-m"] = LINE
+        for path in ("/api/chat/Ada", "/api/talk/chat/Ada"):
+            data = self.sse(self.post_chat(path))
+            self.assertEqual(json.loads(next(x for x in data if x.startswith("[ENDED]"))[7:])["cool_off_seconds"], 120, path)
 
     def test_the_cool_off_constant_reaches_the_page(self):
         FakeOllama.replies["ada-m"] = LINE
@@ -279,7 +287,7 @@ class Routes(unittest.TestCase):
     def test_one_ai_leaving_the_room_does_not_stop_the_others(self):
         evs, r = self.room_events({"ada-m": "That is abusive. " + LINE, "bo-m": "I am still here, tell me more."})
         ended = [e for e in evs if "ended" in e]
-        self.assertEqual(ended, [{"ended": "Ada", "cool_off_seconds": 0}])
+        self.assertEqual(ended, [{"ended": "Ada", "cool_off_seconds": 120}])
         self.assertLess(evs.index({"done": "Ada"}), evs.index(ended[0]))               # after her last word
         self.assertIn({"done": "Bo"}, evs); self.assertIn({"speaker": "Bo"}, evs)     # Bo still spoke
         self.assertTrue(r.text.rstrip().endswith("[DONE]"))
@@ -319,38 +327,70 @@ class Pages(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[:400])
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
-    def test_the_ended_line_and_new_conversation_button_behave(self):
+    def test_the_page_says_plainly_when_a_new_conversation_opens_and_a_reload_does_not_skip_it(self):
         js = (ROOT / "static/app.js").read_text()
-        i = js.index("window.ebEnded = function")
+        i = js.index("window.ebEndedRemaining = function")
         harness = textwrap.dedent("""
-            class El { constructor(t){this.tag=t;this.children=[];this.listeners={};this.attrs={};this.disabled=false;this.textContent='';this.className='';this.parent=null;this.scrollTop=0}
+            class El { constructor(t){this.tag=t;this.children=[];this.listeners={};this.attrs={};this.disabled=false;this.textContent='';this.className='';this.parent=null;this.scrollTop=0;this.style={}}
               appendChild(c){c.parent=this;this.children.push(c);return c} setAttribute(k,v){this.attrs[k]=v}
               addEventListener(e,f){this.listeners[e]=f} click(){this.listeners.click&&this.listeners.click()}
               remove(){if(this.parent){this.parent.children=this.parent.children.filter(x=>x!==this)}} }
             global.document = {createElement:t=>new El(t)};
-            let timers=[]; global.setInterval=(f,ms)=>{timers.push(f);return timers.length}; global.clearInterval=()=>{};
+            let now = 1000000; Date.now = () => now;
+            let timers = []; global.setInterval = (f,ms) => {timers.push(f); return timers.length}; global.clearInterval = () => {};
+            const tick = (s) => { now += s*1000; timers.forEach(f => f()); };
+            const store = {}; global.localStorage = {getItem:k=>(k in store?store[k]:null), setItem:(k,v)=>{store[k]=String(v)}, removeItem:k=>{delete store[k]}};
             const window = {}; global.window = window;
             """) + js[i:] + textwrap.dedent("""
+            const fail = m => { throw new Error(m); };
             const log = new El('div'); let fresh = 0;
-            // no cool-off: the button works at once and starts a new conversation
-            const w = window.ebEnded(log, {coolOff: 0, onNew: () => { fresh++; }});
-            const [line, btn] = w.children;
-            if (line.textContent !== 'This conversation was ended.') throw new Error('line: ' + line.textContent);
-            if (btn.disabled || btn.textContent !== 'New conversation') throw new Error('button: ' + btn.textContent);
-            btn.click(); if (fresh !== 1 || log.children.length !== 0) throw new Error('new did not clear');
-            // a cool-off: the button waits, says so plainly, then opens
-            const w2 = window.ebEnded(log, {coolOff: 2, onNew: () => { fresh++; }});
-            const b2 = w2.children[1];
-            if (!b2.disabled || b2.textContent !== 'New conversation in 2s') throw new Error('cool: ' + b2.textContent);
-            b2.click(); if (fresh !== 1) throw new Error('clicked during cool-off');
-            timers[0](); timers[0]();
-            if (b2.disabled || b2.textContent !== 'New conversation') throw new Error('did not open: ' + b2.textContent);
-            b2.click(); if (fresh !== 2) throw new Error('did not start');
+            // 1) a two-minute wait: it says so plainly, the button waits, then opens
+            let w = window.ebEnded(log, {coolOff: 120, key: 'k', onNew: () => { fresh++; }});
+            let [line, when, btn] = w.children;
+            if (line.textContent !== 'This conversation was ended.') fail('line: ' + line.textContent);
+            if (when.textContent !== 'You can start a new conversation in 2:00.') fail('when: ' + when.textContent);
+            if (!btn.disabled) fail('button open at start');
+            btn.click(); if (fresh !== 0) fail('clicked through the wait');
+            tick(59); if (when.textContent !== 'You can start a new conversation in 1:01.') fail('after 59s: ' + when.textContent);
+            tick(60); if (!btn.disabled || when.textContent !== 'You can start a new conversation in 0:01.') fail('after 119s: ' + when.textContent + btn.disabled);
+            tick(1);  if (btn.disabled || when.textContent !== '') fail('did not open at 120s');
+            btn.click(); if (fresh !== 1 || log.children.length !== 0 || ('k' in store)) fail('new conversation did not clear');
+            // 2) a reload in the middle of the wait neither restarts it nor skips it
+            now = 5000000;
+            window.ebEnded(log, {coolOff: 120, key: 'k2', onNew: () => {}});
+            tick(70);
+            if (window.ebEndedRemaining('k2') !== 50) fail('remaining: ' + window.ebEndedRemaining('k2'));
+            log.children = [];                                                  // "reload": the old page is gone, storage is not
+            w = window.ebEnded(log, {coolOff: 0, key: 'k2', restore: true, onNew: () => { fresh++; }});
+            if (w.children[1].textContent !== 'You can start a new conversation in 0:50.') fail('reload: ' + w.children[1].textContent);
+            if (!w.children[2].disabled) fail('reload skipped the wait');
+            // 3) a reload after the wait is over opens at once
+            tick(60); log.children = [];
+            w = window.ebEnded(log, {coolOff: 0, key: 'k2', restore: true, onNew: () => {}});
+            if (w.children[2].disabled) fail('stayed locked after the wait');
+            // 4) no wait configured: open at once, no time shown
+            log.children = [];
+            w = window.ebEnded(log, {coolOff: 0, key: 'k3', onNew: () => {}});
+            if (w.children[2].disabled || w.children[1].textContent !== '') fail('no-wait case');
+            if (window.ebEndedFmt(125) !== '2:05' || window.ebEndedFmt(5) !== '0:05') fail('format');
             console.log('OK');
             """)
         f = Path(tempfile.mkdtemp()) / "h.js"; f.write_text(harness)
         r = subprocess.run(["node", str(f)], capture_output=True, text=True)
-        self.assertEqual(r.stdout.strip(), "OK", r.stderr[:600] + r.stdout[:300])
+        self.assertEqual(r.stdout.strip(), "OK", r.stderr[:700] + r.stdout[:300])
+
+    def test_no_page_lets_clear_or_reload_skip_the_wait(self):
+        kin, talk, room = (self.scripts(t) for t in ("kin.html", "talk.html", "room.html"))
+        self.assertIn("ebEndedRemaining(HISTORY_KEY + '_endedat') > 0) return", kin)          # the hand clear button
+        self.assertIn("restore: !!restoring", kin); self.assertIn("showEnded(0, true)", kin)    # reload keeps the stored time
+        self.assertIn("ebEndedRemaining(talkEndedKey()) > 0", talk)                           # a reload on the talk page
+        self.assertIn("ebEndedRemaining(ROOM_ENDED_KEY) > 0) return", room)                  # the room clear button
+        self.assertIn("roomEnded(0, true)", room)                                             # a reload in the room
+
+    def test_the_readme_says_it_plainly(self):
+        r = (ROOT / "README.md").read_text()
+        self.assertIn("It can say no", r); self.assertIn("two minutes later", r); self.assertIn("Nothing is reported or sent anywhere", r)
+        self.assertIn("COOL_OFF_SECONDS = 120", (ROOT / "scripts/end_convo.py").read_text())     # the sentence and the constant agree
 
     def test_each_page_handles_the_signal_and_a_new_conversation(self):
         kin, talk, room = (self.scripts(t) for t in ("kin.html", "talk.html", "room.html"))

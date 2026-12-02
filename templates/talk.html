@@ -117,16 +117,21 @@ async function speakText(text) {
 }
 
 // The AI ended this conversation (explicit abuse): one plain line, input closed, a way to start again.
-function talkEnded(coolOff) {
+function talkEndedKey() { return 'eb_ended_talk_' + TALK.name; }
+function talkEnded(coolOff, restoring) {
   TALK.ended = true;
   ebEnded($('talk-said').parentNode, {
-    coolOff: coolOff,
+    coolOff: coolOff, key: talkEndedKey(), restore: !!restoring,
     onNew: () => { TALK.ended = false; TALK.history = []; $('talk-said').textContent = ''; setState('hold the button, or type'); }
   });
 }
 
 async function ask(text) {
   if (TALK.ended) return;
+  if (TALK.name && ebEndedRemaining(talkEndedKey()) > 0) {      // a reload does not skip the wait
+    talkEnded(0, true);
+    return;
+  }
   if (!TALK.name || TALK.busy || !text.trim()) return;
   TALK.busy = true;
   setState(TALK.name + ' is thinking…');

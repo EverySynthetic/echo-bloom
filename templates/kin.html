@@ -184,10 +184,11 @@ function loadHistory() {
   try { const r = localStorage.getItem(HISTORY_KEY); return r ? JSON.parse(r) : []; } catch(e) { return []; }
 }
 function clearHistory() {
+  if (ebEndedRemaining(HISTORY_KEY + '_endedat') > 0) return;      // the wait is part of the ending
   if (!confirm(`Clear your conversation with ${KIN_NAME}?`)) return;
   chatHistory = [];
   localStorage.removeItem(HISTORY_KEY);
-  try { localStorage.removeItem(HISTORY_KEY + '_ended'); } catch (e) {}
+  try { localStorage.removeItem(HISTORY_KEY + '_ended'); localStorage.removeItem(HISTORY_KEY + '_endedat'); } catch (e) {}
   setInputLocked(false);
   document.getElementById('chat-log').innerHTML =
     `<div class="chat-welcome">Ask them something you'd want them to remember.</div>`;
@@ -291,7 +292,7 @@ function showEnded(coolOff, restoring) {
   setInputLocked(true);
   try { localStorage.setItem(HISTORY_KEY + '_ended', '1'); } catch (e) {}
   ebEnded(document.getElementById('chat-log'), {
-    coolOff: restoring ? 0 : coolOff,
+    coolOff: coolOff, key: HISTORY_KEY + '_endedat', restore: !!restoring,
     onNew: () => {
       chatHistory = [];
       try { localStorage.removeItem(HISTORY_KEY); localStorage.removeItem(HISTORY_KEY + '_ended'); } catch (e) {}
@@ -301,11 +302,6 @@ function showEnded(coolOff, restoring) {
       document.getElementById('chat-input').focus();
     }
   });
-}
-
-function setInputLocked(locked) {
-  document.getElementById('chat-input').disabled = locked;
-  document.getElementById('chat-send-btn').disabled = locked;
 }
 
 // ── Web fetch ─────────────────────────────────────────────────────────────────

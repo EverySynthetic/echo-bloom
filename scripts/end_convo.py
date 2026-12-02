@@ -20,9 +20,11 @@ DEFAULT_LINE = "I'm ending this conversation."
 MAX_LINE = 120
 CONVERSATION_PATHS = frozenset({"chat", "talk", "room"})
 
-# Seconds a customer waits before "New conversation" opens. 0 = no wait. ONE place to change it; the page
-# gets the number with the event, so no other file needs to know. Don decides (Opus's note, 12-01).
-COOL_OFF_SECONDS = 0
+# Seconds before "New conversation" opens after the AI ends one. Don, 12-01: two minutes. 0 = no wait.
+# ONE place to change it; the page gets the number with the event, so no other file needs to know.
+# This is a pause, not a lockout: the page says plainly when it opens, nothing is reported, and it
+# is the only thing the ending changes.
+COOL_OFF_SECONDS = 120
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _WRAP = " \t\r\n\"'*_"

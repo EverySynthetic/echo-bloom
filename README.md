@@ -29,6 +29,7 @@ If you've ever named your model and hit the wall where it resets every conversat
 - **Naming ritual** — a real conversation with your AI to decide who they are before they start
 - **Onboarding wizard** — add your nodes and AI entities without touching config files
 - **One-command installer** — detects your hardware, shows models that fit, pulls and configures everything
+- **It can say no** — your AI may decline a request. If someone is explicitly abusive to it, it can end that conversation; you can start a new one two minutes later. Nothing is reported or sent anywhere, and the AI keeps its memory.
 
 ---
 

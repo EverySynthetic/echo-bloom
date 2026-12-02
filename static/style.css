@@ -2961,6 +2961,7 @@ a.install-btn {
 
 /* The AI ended the conversation (E8): one plain line and a button. */
 .eb-ended { margin: 14px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; text-align: center; }
-.eb-ended-line { margin-bottom: 8px; opacity: .85; }
+.eb-ended-line { margin-bottom: 6px; opacity: .85; }
+.eb-ended-when { margin-bottom: 8px; font-variant-numeric: tabular-nums; }
 .eb-ended-new { cursor: pointer; }
 .eb-ended-new:disabled { cursor: default; opacity: .6; }

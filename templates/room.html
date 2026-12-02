@@ -181,6 +181,7 @@ document.getElementById('room-form').addEventListener('submit', async (e) => {
         } else if (ev.ended) {
           // This AI ended the conversation: it leaves; the others carry on.
           ROOM.left.add(ev.ended);
+          try { localStorage.setItem(ROOM_ENDED_KEY + '_left', JSON.stringify([...ROOM.left])); } catch (e) {}
           ROOM.coolOff = ev.cool_off_seconds || 0;
           const box = [...document.querySelectorAll('#roster input')].find(i => i.value === ev.ended);
           if (box) { box.checked = false; box.disabled = true; }
@@ -202,23 +203,28 @@ document.getElementById('room-form').addEventListener('submit', async (e) => {
   lock(false);
   if (ROOM.left.size && !chosen().length) {
     // everyone who was asked has left: the conversation is over
-    lock(true);
-    ebEnded(document.getElementById('room-log'), {coolOff: ROOM.coolOff, onNew: newRoomConversation});
+    roomEnded(ROOM.coolOff, false);
   } else {
     input.focus();
   }
 });
 
+const ROOM_ENDED_KEY = 'eb_ended_room';
 function newRoomConversation() {
   ROOM.history = [];
   ROOM.left = new Set();
-  try { localStorage.removeItem(HISTORY_KEY); } catch (e) {}
+  try { localStorage.removeItem(HISTORY_KEY); localStorage.removeItem(ROOM_ENDED_KEY + '_left'); } catch (e) {}
   document.getElementById('room-log').innerHTML = '';
   document.querySelectorAll('#roster input').forEach(i => { i.disabled = false; i.checked = true; });
   lock(false);
 }
+function roomEnded(coolOff, restoring) {
+  lock(true);
+  ebEnded(document.getElementById('room-log'), {coolOff: coolOff, key: ROOM_ENDED_KEY, restore: !!restoring, onNew: newRoomConversation});
+}
 
 document.getElementById('room-clear').addEventListener('click', () => {
+  if (ebEndedRemaining(ROOM_ENDED_KEY) > 0) return;      // the wait is part of the ending
   if (ROOM.history.length && !confirm('Clear the room conversation?')) return;
   ROOM.history = [];
   try { localStorage.removeItem(HISTORY_KEY); } catch(e) {}
@@ -228,5 +234,15 @@ document.getElementById('room-clear').addEventListener('click', () => {
 
 renderRoster();
 restoreHistory();
+// A reload keeps the ending: the AIs that left stay out, and the wait is not restarted or skipped.
+try {
+  const leftSaved = JSON.parse(localStorage.getItem(ROOM_ENDED_KEY + '_left') || '[]');
+  leftSaved.forEach(n => {
+    ROOM.left.add(n);
+    const box = [...document.querySelectorAll('#roster input')].find(i => i.value === n);
+    if (box) { box.checked = false; box.disabled = true; }
+  });
+  if (ROOM.left.size && !chosen().length) roomEnded(0, true);
+} catch (e) {}
 </script>
 {% endblock %}

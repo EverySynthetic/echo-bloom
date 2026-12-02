@@ -327,34 +327,63 @@ if (document.querySelector('.dashboard')) {
 })();
 
 /* ── The AI ended the conversation (quiet-watcher E8) ───────────────────────────
- * One plain line and a way to start again. No lockout: coolOff is 0 unless the product sets a wait,
- * and the server sends it with the event. Nothing here is sent anywhere.
- *   ebEnded(container, {coolOff: seconds, text: 'This conversation was ended.', onNew: fn})
- * Returns the element it added; calling onNew clears it. */
+ * One plain line, a plain statement of when a new conversation opens, and a button.
+ *   ebEnded(container, {coolOff: seconds, key: 'storage key', text, onNew: fn})
+ * The wait is measured against a stored "opens at" time (key), not a timer that a reload resets.
+ * Nothing here is sent anywhere. ebEndedRemaining(key) = seconds still to wait (0 if none).
+ * Returns the element it added. onNew runs when the person starts the new conversation. */
+window.ebEndedRemaining = function (key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!v || typeof v.until !== 'number') return 0;
+    return Math.max(0, Math.ceil((v.until - Date.now()) / 1000));
+  } catch (e) { return 0; }
+};
+window.ebEndedFmt = function (sec) {
+  sec = Math.max(0, sec | 0);
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+};
 window.ebEnded = function (container, opts) {
   opts = opts || {};
+  let until = Date.now() + Math.max(0, parseInt(opts.coolOff, 10) || 0) * 1000;
+  if (opts.key) {
+    try {
+      const v = JSON.parse(localStorage.getItem(opts.key) || 'null');
+      if (opts.restore && v && typeof v.until === 'number') until = v.until;           // a reload does not restart or skip the wait
+      else localStorage.setItem(opts.key, JSON.stringify({until: until}));
+    } catch (e) {}
+  }
   const wrap = document.createElement('div');
   wrap.className = 'eb-ended';
   wrap.setAttribute('role', 'status');
   const line = document.createElement('div');
   line.className = 'eb-ended-line';
   line.textContent = opts.text || 'This conversation was ended.';
+  const when = document.createElement('div');
+  when.className = 'eb-ended-when';
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'eb-ended-new';
-  wrap.appendChild(line);
-  wrap.appendChild(btn);
+  btn.textContent = 'New conversation';
+  wrap.appendChild(line); wrap.appendChild(when); wrap.appendChild(btn);
   container.appendChild(wrap);
-  let left = Math.max(0, parseInt(opts.coolOff, 10) || 0);
+  let timer = null;
   const paint = () => {
+    const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
     btn.disabled = left > 0;
-    btn.textContent = left > 0 ? 'New conversation in ' + left + 's' : 'New conversation';
+    when.textContent = left > 0 ? 'You can start a new conversation in ' + window.ebEndedFmt(left) + '.' : '';
+    when.style.display = left > 0 ? '' : 'none';
+    if (left <= 0 && timer) { clearInterval(timer); timer = null; }
+    return left;
   };
-  paint();
-  if (left > 0) {
-    const t = setInterval(() => { left -= 1; paint(); if (left <= 0) clearInterval(t); }, 1000);
-  }
-  btn.addEventListener('click', () => { if (left > 0) return; wrap.remove(); if (opts.onNew) opts.onNew(); });
+  if (paint() > 0) timer = setInterval(paint, 1000);
+  btn.addEventListener('click', () => {
+    if (Math.ceil((until - Date.now()) / 1000) > 0) return;                          // still waiting
+    if (timer) clearInterval(timer);
+    if (opts.key) { try { localStorage.removeItem(opts.key); } catch (e) {} }
+    wrap.remove();
+    if (opts.onNew) opts.onNew();
+  });
   if (container.scrollTop !== undefined) container.scrollTop = 99999;
   return wrap;
 };
