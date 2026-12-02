@@ -238,7 +238,7 @@ class PhoneWidth(unittest.TestCase):
         self.assertTrue(m, out[:300]); return dict(x.split("=", 1) for x in m.group(1).split(";"))
 
     def test_no_quiet_page_scrolls_sideways_on_a_phone_and_every_link_is_on_screen(self):
-        for path in ("/", "/memory", "/away", "/settings", "/selfcheck"):
+        for path in ("/", "/memory", "/away", "/settings", "/selfcheck", "/onboard"):
             r = self.render(path, 390)
             self.assertLessEqual(int(r["SW"]), int(r["IW"]) + 1, f"{path}: page is {r['SW']}px wide in a {r['IW']}px window")
             self.assertEqual(r["OFF"], "", f"{path}: nav items off screen: {r['OFF']}")

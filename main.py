@@ -3472,6 +3472,16 @@ async def api_selfcheck(_=Depends(require_auth)):
     return {"checks": rows, "counts": selfcheck.counts(rows), "text": report._redact(selfcheck.summary(rows))}
 
 
+def _onboard_extras(config) -> dict:
+    """What setup offers. A computer with no AI yet is a first install: one AI, no naming ritual. Anyone who already
+    has an AI keeps exactly what they had (the Extras say so)."""
+    import extras as _ex
+    has_ai = bool([k for k in ((config or {}).get("kin") or []) if isinstance(k, dict)])
+    if not has_ai and not _ex.has_block(config or {}):
+        return {"naming_ritual": False, "more_ais": False}
+    return {"naming_ritual": _ex.is_on(config or {}, "naming_ritual"), "more_ais": _ex.is_on(config or {}, "more_ais")}
+
+
 @app.get("/onboard", response_class=HTMLResponse)
 async def onboard_page(request: Request, step: Optional[int] = None, _=Depends(require_auth)):
     config = cl.load_kin_config_raw()
@@ -3481,6 +3491,7 @@ async def onboard_page(request: Request, step: Optional[int] = None, _=Depends(r
         "skipped_nodes": skipped,
         "config":  config,
         "all_kin": cl.KIN,
+        "onboard_extras": _onboard_extras(config),
     })
 
 
@@ -3868,6 +3879,9 @@ async def api_onboard_autosave(request: Request, _=Depends(require_auth)):
     # vision_model, and every per-Kin core_memories / voice / system_prompt —
     # the customer's most valuable data — every time the wizard was re-run.
     merged = dict(existing)
+    if not config_path.exists():
+        import extras as _extras
+        merged = _extras.merge_fresh(merged)   # the wizard's first save is this one: a first install starts with every Extra off
     merged["nodes"]     = body.get("nodes", existing.get("nodes", []))
     merged["kin"]       = kin_list
     merged["owner"]     = body.get("owner", existing.get("owner", {}))

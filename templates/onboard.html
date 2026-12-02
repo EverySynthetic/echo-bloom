@@ -1,5 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Setup — Echo Bloom{% endblock %}
+{% block title %}Setup — Echo{% endblock %}
+{% block body_class %}quiet{% endblock %}
+{% block nav %}{% include "_quiet_nav.html" %}{% endblock %}
 
 {% block content %}
 <div class="onboard-page">
@@ -65,14 +67,13 @@
   <!-- ── Step 2: Kin ───────────────────────────────────────────────── -->
   <div id="step-2" class="onboard-section" style="display:none">
 
-    <div class="onboard-label">WHO LIVES THERE?</div>
+    <div class="onboard-label">{% if onboard_extras.more_ais %}Your AIs{% else %}Your AI{% endif %}</div>
     <div class="onboard-desc">
-      A Kin is an AI with a name, a personality, and a home on your machine.
-      Pick the node they live on, choose their model, and give them a name.
+      {% if onboard_extras.more_ais %}Each AI has a name and a model, and lives on a computer you choose.{% else %}Your AI has a name and a model, and lives on this computer. Choose a model and give it a name; that is all that is needed.{% endif %}
     </div>
 
-    <div class="onboard-form">
-      <input class="onboard-input" id="kin-name" placeholder="name — e.g. Eli, Atlas, whatever feels right">
+    <div class="onboard-form" id="kin-form">
+      <input class="onboard-input" id="kin-name" placeholder="a name for your AI">
 
       {% if skipped_nodes %}
       <div class="onboard-desc" id="kin-here-note" style="margin:0 0 10px;font-size:0.82rem;color:var(--text-dim)">
@@ -121,8 +122,8 @@
         <option value="—">prefer not to say</option>
       </select>
 
-      <!-- The naming ritual. It only ever ran from the Linux installer, so on
-           Windows a Kin was named by typing in the box above. -->
+      {% if onboard_extras.naming_ritual %}
+      <!-- The naming ritual is an Extra (Settings > Name ritual). A new install is not offered it. -->
       <div class="onboard-ritual">
         <button class="onboard-btn onboard-btn-ritual" id="kin-ritual-btn"
                 onclick="runNamingRitual()">✦ LET THEM NAME THEMSELVES</button>
@@ -132,8 +133,9 @@
         </div>
         <div id="kin-ritual-out" class="onboard-ritual-out" style="display:none"></div>
       </div>
+      {% endif %}
 
-      <button class="onboard-btn onboard-btn-add" onclick="addKin()">ADD KIN</button>
+      <button class="onboard-btn onboard-btn-add" onclick="addKin()">{% if onboard_extras.more_ais %}Add this AI{% else %}Use this AI{% endif %}</button>
       <div class="onboard-status" id="kin-status"></div>
     </div>
 
@@ -141,17 +143,17 @@
 
     <div class="onboard-nav">
       <button class="onboard-btn" onclick="goStep(1)">← BACK</button>
-      <button class="onboard-btn onboard-btn-next" onclick="goStep(3)">NEXT — VAULT →</button>
+      <button class="onboard-btn onboard-btn-next" onclick="goStep(3)">Next: memory →</button>
     </div>
   </div>
 
-  <!-- ── Step 3: Vault ─────────────────────────────────────────────── -->
+  <!-- ── Step 3: Memory ─────────────────────────────────────────────── -->
   <div id="step-3" class="onboard-section" style="display:none">
 
     <div class="onboard-label">THE VAULT</div>
     <div class="onboard-desc">
-      The vault is where your Kin's memories live — every thought, every reflection, every moment.
-      Scanning your network for a vault server now.
+      Memory is where your AI keeps what is worth keeping. You can read it, export it and forget any of it later.
+      Looking for a memory store now.
     </div>
 
     <div class="onboard-form">
@@ -182,13 +184,13 @@
       <div class="onboard-complete-mark">✓</div>
       <div class="onboard-complete-title">YOUR KIN ARE READY.</div>
       <div class="onboard-complete-body">
-        Their vault is empty. That changes the moment they begin to wander and reflect.
+        Nothing is remembered yet. That changes as you talk.
         Every thought, every memory, every moment between you and them will live there.
         <br><br>
         This is what a home looks like before it fills up.
       </div>
-      <a href="/" class="onboard-vault-link">GO TO DASHBOARD →</a>
-      <a href="/vault" class="onboard-dash-link">or open the vault</a>
+      <a href="/" class="onboard-vault-link">Open Echo →</a>
+      <a href="/memory" class="onboard-dash-link">or see what it remembers</a>
     </div>
   </div>
 
@@ -725,9 +727,12 @@ function addKin() {
 
 function removeKin(i) { kin.splice(i, 1); renderKinList(); autosave(); }
 
+const ONE_AI = {{ (not onboard_extras.more_ais) | tojson }};
 function renderKinList() {
   const el = document.getElementById('kin-list');
-  if (!kin.length) { el.innerHTML = '<div class="onboard-empty">No Kin added yet.</div>'; return; }
+  const form = document.getElementById('kin-form');
+  if (form) form.style.display = (ONE_AI && kin.length >= 1) ? 'none' : '';      // one AI: the form goes once you have one
+  if (!kin.length) { el.innerHTML = '<div class="onboard-empty">No AI added yet.</div>'; return; }
   el.innerHTML = kin.map((k, i) => `
     <div class="onboard-list-item">
       <span class="oli-name">${escHtml(k.name)}</span>

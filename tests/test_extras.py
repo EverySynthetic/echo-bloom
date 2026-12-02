@@ -370,6 +370,32 @@ class Routes(unittest.TestCase):
             if prior is not None:
                 main.app.dependency_overrides[main.require_auth] = prior
 
+    def test_the_wizards_first_autosave_writes_the_all_off_block_too(self):
+        # the setup page autosaves mid-wizard, so THIS is usually the call that creates the config
+        import main
+        from fastapi.testclient import TestClient
+        d = Path(tempfile.mkdtemp(prefix="eb_extras_"))
+        with mock.patch.object(main.Path, "home", classmethod(lambda cls: d)):
+            prior = main.app.dependency_overrides.get(main.require_auth)
+            main.app.dependency_overrides[main.require_auth] = lambda: True
+            try:
+                with mock.patch.object(main.cl, "reload_config", lambda: None), mock.patch.object(main.auth, "mark_setup_complete", lambda: None):
+                    c = TestClient(main.app, raise_server_exceptions=False)
+                    r = c.post("/api/onboard/autosave", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": []})
+                    self.assertEqual(r.status_code, 200, r.text)
+                    cfgp = d / ".config/kin_app/kin_config.json"
+                    cfg = json.loads(cfgp.read_text())
+                    self.assertTrue(all(v is False for v in cfg["extras"].values())); self.assertIs(cfg["wander_web"], False)
+                    extras.set_switch(cfgp, "extras", "news", True)
+                    c.post("/api/onboard/autosave", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": []})
+                    self.assertTrue(json.loads(cfgp.read_text())["extras"]["news"])               # a later autosave never resets it
+                    cfgp.write_text(json.dumps({"kin": KIN, "nodes": [], "owner": {}}))           # an existing install: no block invented
+                    c.post("/api/onboard/autosave", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": []})
+                    self.assertNotIn("extras", json.loads(cfgp.read_text()))
+            finally:
+                if prior is None: main.app.dependency_overrides.pop(main.require_auth, None)
+                else: main.app.dependency_overrides[main.require_auth] = prior
+
     def test_onboarding_a_brand_new_config_writes_the_all_off_block_and_an_old_one_is_left_alone(self):
         # E1: the Windows autostart and the Linux/Mac installer both honour the flags now, so a first
         # install may start with everything off and Settings still tells the truth.
