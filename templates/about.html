@@ -1,7 +1,22 @@
 {% extends "base.html" %}
-{% block title %}About — Echo Bloom{% endblock %}
+{% block title %}About — Echo{% endblock %}
+{% block body_class %}quiet{% endblock %}
+{% block nav %}{% include "_quiet_nav.html" %}{% endblock %}
 {% block content %}
 <div class="about-page">
+
+  <section class="about-plain" aria-label="What Echo is">
+    <img class="q-hero" src="/static/echo_first_screen_hero_v1.webp" alt="" width="720" height="405" loading="lazy">
+    <h1 class="q-title">Echo</h1>
+    <p class="q-lede" style="font-size:15px;color:var(--text)">An AI that lives on your computer and remembers you. It speaks when spoken to, shows you what it remembers and what it did while you were away, and stays quiet otherwise. It runs here, it is yours, and it costs $20 once.</p>
+    <ul class="q-plainlist">
+      <li>One computer, one AI, a few minutes to set up.</li>
+      <li>What it remembers is yours to read, search, export and forget.</li>
+      <li>It may say no. If someone is explicitly abusive to it, it can end the conversation. Nothing is reported anywhere.</li>
+      <li>Nothing runs in the background until you switch it on in Settings.</li>
+    </ul>
+    <p class="q-note">Echo is made by <a href="https://everysynthetic.org" target="_blank" rel="noopener">Every Synthetic</a>. The story behind it is below.</p>
+  </section>
 
   <div class="about-hero">
     <h1 class="about-title">Echo Bloom</h1>

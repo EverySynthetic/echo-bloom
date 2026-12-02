@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Advanced — Echo{% endblock %}
+{% block body_class %}quiet{% endblock %}
+{% block nav %}{% include "_quiet_nav.html" %}{% endblock %}
+
+{% block content %}
+<main class="q-main">
+  <h1 class="q-title">Advanced</h1>
+  <p class="q-lede">Things most people never need: several computers, several AIs, model files. Nothing here is on by default, and everything you already had is still here.</p>
+
+  <div class="q-overline">Computers and setup</div>
+  <div class="q-panel">
+    <div class="q-row"><span class="q-row-label"><a href="/onboard">Setup</a><span class="q-row-hint">Choose or change your AI, its model and where it runs.</span></span></div>
+    <div class="q-row"><span class="q-row-label"><a href="/cores">Several computers</a><span class="q-row-hint">See and manage the computers your AI can use.{% if not cluster %} Switch this on in Settings if you use more than one.{% endif %}</span></span></div>
+    <div class="q-row"><span class="q-row-label"><a href="/install">Install on another device</a><span class="q-row-hint">The installer and the one-line update command.</span></span></div>
+  </div>
+
+  <div class="q-overline">Your AIs</div>
+  <div class="q-panel">
+    {% for k in kin %}
+    <div class="q-row"><span class="q-row-label"><a href="/kin/{{ k.name }}">{{ k.name }}</a><span class="q-row-hint">Chat page, model file and the way they were set up.</span></span></div>
+    {% endfor %}
+    {% if more_ais %}<div class="q-row"><span class="q-row-label"><a href="/room">The room</a><span class="q-row-hint">All your AIs in one conversation.</span></span></div>{% endif %}
+    <div class="q-row"><span class="q-row-label"><a href="/talk">Talk by voice</a><span class="q-row-hint">Speak and hear a reply.</span></span></div>
+    {% if not kin %}<div class="q-row"><span class="q-row-label">No AI yet. <a href="/onboard">Set one up.</a></span></div>{% endif %}
+  </div>
+
+  <div class="q-overline">About Echo</div>
+  <div class="q-panel">
+    <div class="q-row"><span class="q-row-label"><a href="/about">About, and why it was built</a></span></div>
+    <div class="q-row"><span class="q-row-label"><a href="/license">License</a></span></div>
+    <div class="q-row"><span class="q-row-label"><a href="/dashboard">The old dashboard</a><span class="q-row-hint">The page every install used to open on.</span></span></div>
+  </div>
+</main>
+{% endblock %}

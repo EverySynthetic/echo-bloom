@@ -21,15 +21,24 @@ If you've ever named your model and hit the wall where it resets every conversat
 
 ## Features
 
-- **Dashboard** — live cluster health, all your AI entities in one view
-- **Chat with each AI** — streaming conversation with memory context injected automatically
-- **The Vault** — every thought, every memory, searchable by layer, author, or meaning (search by meaning runs on your own machine through Ollama; no extra server)
-- **Wander Roundtable** — your AI thinks autonomously while you're away; comes back to talk about what it found
-- **Bedtime ritual** — nightly reflection, emailed to you; morning wake-up on a schedule
-- **Naming ritual** — a real conversation with your AI to decide who they are before they start
-- **Onboarding wizard** — add your nodes and AI entities without touching config files
-- **One-command installer** — detects your hardware, shows models that fit, pulls and configures everything
+What you get on a new install:
+
+- **One AI, one conversation** — it speaks when spoken to, remembers you, and stays quiet otherwise. Nothing runs in the background until you switch it on.
+- **What it remembers** — every memory, searchable by words or by meaning (on your own machine, through Ollama), and yours to export or forget.
+- **While you were away** — a plain list of anything it did on its own: a file it read, a page it looked up, a note it wrote. Empty unless you turned something on.
+- **Self-check** — five lines that say what is in place and what to do if it is not.
 - **It can say no** — your AI may decline a request. If someone is explicitly abusive to it, it can end that conversation; you can start a new one two minutes later. Nothing is reported or sent anywhere, and the AI keeps its memory.
+- **Private and yours** — it runs on your computer, nothing is sent anywhere, and there are no notifications.
+- **One-command installer** — detects your hardware, shows models that fit, pulls and configures everything.
+
+Extras, each one switch in Settings and all off on a new install:
+
+- **Thinks while you're away** — it reads the folders you choose and writes down what it thinks. It costs power, and it needs you to choose folders first.
+- **Reads the news** — a short search phrase may leave this computer to look things up (off by default).
+- **Nightly note** — a short reflection each night, emailed to you if you set up email.
+- **Name ritual** — a conversation with your AI to decide who it is before it starts.
+- **More than one AI** — add more AIs and a room where they talk together.
+- **Several computers** — spread your AI across machines you own (under Advanced).
 
 ---
 

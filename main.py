@@ -306,22 +306,15 @@ templates.env.globals["asset_v"] = VERSION
 
 
 def _quiet_extra_nav():
-    """Links an existing customer already uses that the five quiet links do not cover. Nothing they had disappears:
-    more than one AI keeps the Room; the cluster keeps Cores and Setup; the licence stays one click away."""
+    """After the five quiet links: Advanced (everything an existing customer already had: the cluster, setup, the room,
+    per-AI files) and the licence, which must always be one click away."""
     try:
-        import extras as _ex
-        cfg = _load_kin_cfg()
-        items = []
-        if _ex.is_on(cfg, "more_ais") and len(cl.KIN) > 1:
-            items += [{"href": "/room", "label": "Room"}]
-        if _ex.advanced_on(cfg, "cluster"):
-            items += [{"href": "/cores", "label": "Cores"}]
-        items += [{"href": "/onboard", "label": "Setup"}]
         state = lic.get_status_cached_only().get("state") if hasattr(lic.get_status_cached_only(), "get") else getattr(lic.get_status_cached_only(), "state", "")
-        items += [{"href": "/license", "label": "License" if state not in ("expired", "denied", "revoked", "unverifiable") else "License (action needed)"}]
-        return items
     except Exception:
-        return [{"href": "/license", "label": "License"}]
+        state = ""
+    needs = state in ("expired", "denied", "revoked", "unverifiable")
+    return [{"href": "/advanced", "label": "Advanced"},
+            {"href": "/license", "label": "License (action needed)" if needs else "License"}]
 
 
 templates.env.globals["quiet_extra_nav"] = _quiet_extra_nav
@@ -2251,6 +2244,17 @@ async def api_agent_help(request: Request, _=Depends(require_auth)):
         }
     finally:
         _help_agent_running = False
+
+
+@app.get("/advanced", response_class=HTMLResponse)
+async def advanced_page(request: Request, _=Depends(require_auth)):
+    """Everything that used to sit in the top bar for people who run several computers or several AIs. Nothing was removed;
+    it moved here so the main bar can stay quiet."""
+    import extras as _ex
+    cfg = _load_kin_cfg()
+    return templates.TemplateResponse(request, "advanced.html", {
+        "kin": cl.KIN, "more_ais": _ex.is_on(cfg, "more_ais") and len(cl.KIN) > 1,
+        "cluster": _ex.advanced_on(cfg, "cluster")})
 
 
 @app.get("/about", response_class=HTMLResponse)

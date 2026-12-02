@@ -142,3 +142,12 @@ body.quiet .vault-empty, body.quiet .vault-loading { color: var(--muted); font-s
   .q-switch { min-height: 24px; }
   .q-row, body.quiet .selfcheck-row { flex-wrap: wrap; }
 }
+
+/* the plain introduction on About, and the hero (dark mode only: a dark picture on warm paper reads as a black box) */
+body.quiet .about-page { max-width: 720px; margin: 0 auto; padding: 32px 24px 48px; color: var(--text); }
+body.quiet .about-page h1, body.quiet .about-page h2 { letter-spacing: -0.02em; }
+.q-hero { display: none; width: 100%; height: auto; border-radius: var(--radius); margin-bottom: 20px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .q-hero { display: block; } }
+:root[data-theme="dark"] .q-hero { display: block; }
+.q-plainlist { margin: 0 0 16px; padding-left: 20px; max-width: 64ch; }
+.q-plainlist li { margin: 4px 0; }
