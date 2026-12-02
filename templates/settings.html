@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Settings — Echo Bloom{% endblock %}
+
+{% block content %}
+<div class="selfcheck-page">
+  <div class="onboard-title">SETTINGS</div>
+  <div class="onboard-desc">
+    What Echo Bloom does on its own, one line each. A new install starts with all of these off. If you
+    already had a feature before this update, it stays on, exactly as it was. Nothing here deletes anything.
+    The switches themselves arrive in a following update; for now this page only shows where each stands.
+  </div>
+  <div id="st-list" class="selfcheck-list"><div class="selfcheck-row selfcheck-row--wait">loading…</div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+(async function () {
+  const list = document.getElementById('st-list');
+  try {
+    const d = await ebFetch('/api/extras');
+    list.innerHTML = d.switches.map(r =>
+      '<div class="selfcheck-row selfcheck-row--' + (r.on ? 'ok' : 'unknown') + '">' +
+      '<span class="selfcheck-dot">' + (r.on ? '●' : '○') + '</span>' +
+      '<span class="selfcheck-label">' + esc(r.label) + '</span>' +
+      '<span class="selfcheck-fix">' + (r.on ? 'on' : 'off') + '</span></div>').join('');
+  } catch (e) {
+    list.innerHTML = '<div class="selfcheck-row selfcheck-row--fix">Could not read the settings.</div>';
+  }
+})();
+</script>
+{% endblock %}

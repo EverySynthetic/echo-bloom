@@ -582,6 +582,18 @@ async def check_setup():
         # Existing install without the flag — mark done so tour doesn't fire
         auth.mark_setup_complete()
 
+    # Extras (quiet-watcher step E0): give an EXISTING install its extras block from what it already
+    # runs, so an update changes nothing about its behaviour. A first install (no AI yet) is skipped:
+    # onboarding writes the all-off block. Never raises: this must not stop the app starting.
+    try:
+        import extras as _extras
+        res = await asyncio.to_thread(_extras.migrate, _KIN_CONFIG_PATH)
+        if res == "migrated":
+            cl.reload_config()
+            print("[startup] extras recorded from this machine's current state (backup: kin_config.json.bak-before-extras)")
+    except Exception:
+        log.exception("extras migration skipped")
+
     # Warm the hardware-caps cache in the background so the first page load
     # isn't blocked by WMI / nvidia-smi subprocess calls (can be 10+ s on Windows).
     import threading
@@ -2371,6 +2383,38 @@ async def api_wander_settings_set(request: Request, _=Depends(require_auth)):
     return {**_wander_settings_view(c), "applies": "the next time wandering starts"}
 
 
+# ── Settings: Extras (quiet-watcher step E0) ───────────────────────────────────
+# One switch each, off for new installs, on for anyone who already had the feature. In E0 the flags
+# are recorded and shown; the steps that make each switch start or stop something come after.
+
+@app.get("/settings", response_class=HTMLResponse)
+async def settings_page(request: Request, _=Depends(require_auth)):
+    return templates.TemplateResponse(request, "settings.html", {})
+
+
+@app.get("/api/extras")
+async def api_extras_get(_=Depends(require_auth)):
+    import extras as _extras
+    return _extras.view(_load_kin_cfg())
+
+
+@app.post("/api/extras")
+async def api_extras_set(request: Request, _=Depends(require_auth)):
+    import extras as _extras
+    body = await request.json()
+    if (not isinstance(body, dict) or not isinstance(body.get("group"), str)
+            or not isinstance(body.get("key"), str) or not isinstance(body.get("on"), bool)):
+        raise HTTPException(400, "expected {group: 'extras'|'advanced', key: name, on: true|false}")
+    try:
+        out = await asyncio.to_thread(_extras.set_switch, _KIN_CONFIG_PATH, body["group"], body["key"], body["on"])
+    except KeyError:
+        raise HTTPException(400, "no such switch")
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+    cl.reload_config()
+    return out
+
+
 # ── Model pull (SSE) ───────────────────────────────────────────────────────────
 
 _PULL_HOST_SHAPE = "host must look like http://<address>:<port>"
@@ -3975,6 +4019,9 @@ async def api_onboard_save(request: Request, _=Depends(require_auth)):
                 k[field] = value
 
     merged = dict(existing)
+    if not config_path.exists():
+        import extras as _extras
+        merged.update(_extras.fresh_block())   # first install: every Extra off
     merged["nodes"]     = body.get("nodes", [])
     merged["kin"]       = kin_list
     merged["owner"]     = body.get("owner", existing.get("owner", {}))

@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""Echo Bloom "Extras": one switch each, off for new installs, grandfathered for existing ones.
+
+kin_config.json gains two blocks:
+
+    "extras":   {"wander", "reflection", "naming_ritual", "more_ais", "news", "pulse"}   (booleans)
+    "advanced": {"cluster"}                                                               (boolean)
+
+THE RULE THAT PROTECTS EVERY EXISTING CUSTOMER
+    If the block (or a key in it) is missing, the feature behaves exactly as it did before this file
+    existed: ON. So nothing changes for anyone until a block is written, and a block that is damaged,
+    partial or hand-edited can only ever fall back to "as before", never to "off".
+
+    migrate() writes the block for an existing install from the machine's real state (which units are
+    enabled, how many AIs exist), so the behaviour after the update is identical and merely becomes
+    visible and switchable. fresh() writes everything off, for a first install.
+    Neither deletes, renames or rewrites any other key. A backup is written first.
+
+This module only reads and writes the flags. What a flag starts or stops is wired in later steps.
+Standard library only: install.sh calls it with the system python3.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+CONFIG_PATH = Path.home() / ".config/kin_app/kin_config.json"
+BACKUP_NAME = "kin_config.json.bak-before-extras"
+
+EXTRA_KEYS = ("wander", "reflection", "naming_ritual", "more_ais", "news", "pulse")
+ADVANCED_KEYS = ("cluster",)
+
+# Plain words for the Settings page (Opus + Don, 12-01).
+LABELS = {
+    "wander": "Thinks while you're away",
+    "reflection": "Nightly note",
+    "naming_ritual": "Name ritual",
+    "more_ais": "More than one AI",
+    "news": "Reads the news",
+    "pulse": "Machine pulse (feeds the nightly note)",
+    "cluster": "Several computers (cluster)",
+}
+
+
+def _block(cfg, name):
+    b = cfg.get(name) if isinstance(cfg, dict) else None
+    return b if isinstance(b, dict) else {}
+
+
+def is_on(cfg, key):
+    """True unless the config says False for this extra. Missing or malformed means ON (as before)."""
+    if key not in EXTRA_KEYS:
+        raise KeyError(key)
+    return _block(cfg, "extras").get(key) is not False
+
+
+def advanced_on(cfg, key):
+    if key not in ADVANCED_KEYS:
+        raise KeyError(key)
+    return _block(cfg, "advanced").get(key) is not False
+
+
+def has_block(cfg):
+    return isinstance(cfg, dict) and isinstance(cfg.get("extras"), dict)
+
+
+def view(cfg):
+    """What the Settings page shows: every switch, its label, whether it is on, and where that came from."""
+    rows = []
+    for k in EXTRA_KEYS:
+        rows.append({"key": k, "group": "extras", "label": LABELS[k], "on": is_on(cfg, k)})
+    for k in ADVANCED_KEYS:
+        rows.append({"key": k, "group": "advanced", "label": LABELS[k], "on": advanced_on(cfg, k)})
+    return {"recorded": has_block(cfg), "switches": rows}
+
+
+def fresh_block():
+    return {"extras": {k: False for k in EXTRA_KEYS}, "advanced": {k: False for k in ADVANCED_KEYS}}
+
+
+def derive_block(state):
+    """The block an EXISTING install gets: what it already does today.
+
+    state: {"wander": bool|None, "reflection": bool|None, "pulse": bool|None, "kin_count": int}
+    None means "could not tell", and an unknown is carried as ON: we never switch off what we cannot see.
+    """
+    def on(v):
+        return v is not False
+
+    return {
+        "extras": {
+            "wander": on(state.get("wander")),
+            "reflection": on(state.get("reflection")),
+            "pulse": on(state.get("pulse")),
+            "more_ais": int(state.get("kin_count") or 0) > 1,
+            "naming_ritual": True,   # the button is there today
+            "news": True,            # wander_web defaults on today
+        },
+        "advanced": {"cluster": True},   # the cluster pages stay reachable for existing customers
+    }
+
+
+# ── reading the machine ────────────────────────────────────────────────────────
+
+def _run(cmd):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        return p.returncode, p.stdout
+    except Exception:
+        return None, ""
+
+
+def probe_state(cfg, run=_run, os_name=None, platform=None):
+    """Read what this machine actually runs. Every failure to read is None (carried as ON)."""
+    os_name = os_name or os.name
+    platform = platform or sys.platform
+    kin_count = len([k for k in (cfg.get("kin") or []) if isinstance(k, dict)]) if isinstance(cfg, dict) else 0
+    st = {"wander": None, "reflection": None, "pulse": None, "kin_count": kin_count}
+
+    if os_name == "nt":
+        # Windows: no timers. main.py starts the roundtable (wander) once an AI exists; nothing schedules
+        # the nightly note or the pulse, so those are genuinely off today.
+        st.update(wander=kin_count > 0, reflection=False, pulse=False)
+        return st
+
+    if platform == "darwin":
+        rc, out = run(["launchctl", "list"])
+        if rc is None:
+            return st
+        labels = out
+        prefix = os.environ.get("LAUNCHD_PREFIX", "com.everysynthetic.echobloom")
+        st["wander"] = f"{prefix}.wander" in labels
+        st["reflection"] = f"{prefix}.reflect" in labels
+        st["pulse"] = f"{prefix}.pulse" in labels
+        return st
+
+    def enabled(unit):
+        rc, out = run(["systemctl", "--user", "is-enabled", unit])
+        if rc is None:
+            return None
+        text = out.strip()
+        if text in ("enabled", "enabled-runtime", "static", "alias", "linked", "indirect", "generated"):
+            return True
+        if text in ("disabled", "masked", "not-found"):
+            return False
+        return None if rc not in (0, 1) else (rc == 0)
+
+    st["wander"] = enabled("echo_bloom_wander.service")
+    st["reflection"] = enabled("echo_bloom_reflect.timer")
+    st["pulse"] = enabled("echo_bloom_pulse.service")
+    return st
+
+
+# ── writing the file ───────────────────────────────────────────────────────────
+
+def _atomic_write(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".kin_config.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _read(path):
+    """(cfg, problem). A file that is missing is ({}, 'missing'); one that will not parse is (None, 'unreadable')."""
+    path = Path(path)
+    if not path.exists():
+        return {}, "missing"
+    try:
+        cfg = json.loads(path.read_text())
+    except Exception:
+        return None, "unreadable"
+    if not isinstance(cfg, dict):
+        return None, "unreadable"
+    return cfg, None
+
+
+def _backup(path):
+    path = Path(path)
+    bak = path.with_name(BACKUP_NAME)
+    if not bak.exists():          # the first backup is the true "before"; never overwrite it
+        bak.write_bytes(path.read_bytes())
+    return bak
+
+
+def migrate(path=CONFIG_PATH, state=None, probe=None):
+    """Give an EXISTING install its extras block from its real state. Returns a short status string.
+
+    Does nothing (and says why) when: the file is missing or unreadable, a block already exists,
+    or no AI exists yet (a first install that has not named anyone: onboarding writes the fresh block).
+    """
+    cfg, problem = _read(path)
+    if problem:
+        return problem
+    if has_block(cfg):
+        return "already-recorded"
+    if not [k for k in (cfg.get("kin") or []) if isinstance(k, dict)]:
+        return "no-ai-yet"
+    if state is None:
+        state = (probe or probe_state)(cfg)
+    _backup(path)
+    new = dict(cfg)
+    new.update(derive_block(state))
+    _atomic_write(path, new)
+    return "migrated"
+
+
+def fresh(path=CONFIG_PATH):
+    """First install: everything off. Never touches a file that already has a block."""
+    cfg, problem = _read(path)
+    if problem == "unreadable":
+        return problem
+    if has_block(cfg):
+        return "already-recorded"
+    new = dict(cfg)
+    new.update(fresh_block())
+    if problem != "missing":
+        _backup(path)
+    _atomic_write(path, new)
+    return "fresh"
+
+
+def set_switch(path, group, key, value):
+    """Change one switch. Only ever flips that key; refuses anything unknown or non-boolean."""
+    if group == "extras" and key in EXTRA_KEYS:
+        pass
+    elif group == "advanced" and key in ADVANCED_KEYS:
+        pass
+    else:
+        raise KeyError(f"{group}.{key}")
+    if not isinstance(value, bool):
+        raise ValueError("value must be true or false")
+    cfg, problem = _read(path)
+    if problem:
+        raise RuntimeError("kin_config.json could not be read, so nothing was changed" if problem == "unreadable"
+                           else "kin_config.json does not exist yet")
+    if not has_block(cfg):
+        # Writing one switch must not flip the others from "as before" to "off": record real state first.
+        _backup(path)
+        cfg.update(derive_block(probe_state(cfg)))
+    cfg.setdefault(group, {})
+    if not isinstance(cfg[group], dict):
+        cfg[group] = {}
+    cfg[group][key] = value
+    _atomic_write(path, cfg)
+    return view(cfg)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    path = Path(argv[2]) if len(argv) > 2 else CONFIG_PATH
+    if cmd == "migrate":
+        print(migrate(path))
+    elif cmd == "fresh":
+        print(fresh(path))
+    elif cmd == "show":
+        cfg, problem = _read(path)
+        print(json.dumps(view(cfg or {}), indent=2))
+    else:
+        print("usage: extras.py migrate|fresh|show [kin_config.json]", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

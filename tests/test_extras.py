@@ -1,0 +1,351 @@
+"""Extras (quiet-watcher step E0, 2026-12-01).
+
+The rule these tests protect: an existing customer loses nothing. A missing or damaged `extras` block means
+every feature behaves as before (ON); the update records the block from the machine's real state; only a
+first install starts with everything off; no other key in kin_config.json is ever touched.
+"""
+import json, os, subprocess, sys, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
+
+import extras  # noqa: E402
+
+KIN = [{"name": "Ada", "model": "llama3.2:3b", "core_memories": ["I like rivers"], "voice": "v1"}]
+
+
+def cfg_file(d, cfg, name="kin_config.json"):
+    p = Path(d) / name
+    p.write_text(json.dumps(cfg))
+    return p
+
+
+def fake_systemctl(enabled):
+    """run(cmd) answering `systemctl --user is-enabled UNIT` from a dict unit -> True/False/None(error)."""
+    def run(cmd):
+        unit = cmd[-1]
+        v = enabled.get(unit, False)
+        if v is None:
+            return None, ""
+        return (0, "enabled\n") if v else (1, "disabled\n")
+    return run
+
+
+class Fallback(unittest.TestCase):
+    def test_no_block_means_every_extra_is_on(self):
+        for cfg in ({}, {"kin": KIN}, {"extras": None}, {"extras": "off"}, {"extras": []}, None):
+            for k in extras.EXTRA_KEYS:
+                self.assertTrue(extras.is_on(cfg, k), (cfg, k))
+            self.assertTrue(extras.advanced_on(cfg, "cluster"))
+
+    def test_a_missing_key_in_a_block_is_on_not_off(self):
+        self.assertTrue(extras.is_on({"extras": {"wander": False}}, "news"))
+        self.assertFalse(extras.is_on({"extras": {"wander": False}}, "wander"))
+
+    def test_only_a_real_false_turns_one_off(self):
+        for junk in (0, "", "no", None, "false", []):
+            self.assertTrue(extras.is_on({"extras": {"wander": junk}}, "wander"), junk)
+
+    def test_unknown_key_is_an_error_not_a_silent_on(self):
+        with self.assertRaises(KeyError):
+            extras.is_on({}, "teleport")
+
+    def test_fresh_block_is_everything_off(self):
+        b = extras.fresh_block()
+        self.assertEqual(set(b["extras"]), set(extras.EXTRA_KEYS))
+        self.assertTrue(all(v is False for v in b["extras"].values()))
+        self.assertEqual(b["advanced"], {"cluster": False})
+
+    def test_view_lists_every_switch_with_a_plain_label(self):
+        v = extras.view({})
+        self.assertFalse(v["recorded"])
+        self.assertEqual([r["key"] for r in v["switches"]], list(extras.EXTRA_KEYS) + ["cluster"])
+        self.assertIn("Thinks while you're away", [r["label"] for r in v["switches"]])
+        self.assertTrue(all(r["on"] for r in v["switches"]))
+
+
+class Derive(unittest.TestCase):
+    def test_existing_install_keeps_what_it_runs(self):
+        b = extras.derive_block({"wander": True, "reflection": True, "pulse": True, "kin_count": 1})
+        self.assertEqual(b["extras"], {"wander": True, "reflection": True, "pulse": True, "more_ais": False,
+                                       "naming_ritual": True, "news": True})
+        self.assertEqual(b["advanced"], {"cluster": True})
+
+    def test_a_unit_that_is_really_off_is_recorded_off(self):
+        b = extras.derive_block({"wander": False, "reflection": False, "pulse": True, "kin_count": 3})
+        self.assertFalse(b["extras"]["wander"]); self.assertFalse(b["extras"]["reflection"])
+        self.assertTrue(b["extras"]["more_ais"])
+
+    def test_what_we_cannot_read_is_carried_as_on(self):
+        b = extras.derive_block({"wander": None, "reflection": None, "pulse": None, "kin_count": 0})
+        self.assertTrue(b["extras"]["wander"] and b["extras"]["reflection"] and b["extras"]["pulse"])
+
+
+class Probe(unittest.TestCase):
+    def test_linux_reads_the_three_units(self):
+        run = fake_systemctl({"echo_bloom_wander.service": True, "echo_bloom_reflect.timer": False,
+                              "echo_bloom_pulse.service": True})
+        st = extras.probe_state({"kin": KIN}, run=run, os_name="posix", platform="linux")
+        self.assertEqual((st["wander"], st["reflection"], st["pulse"], st["kin_count"]), (True, False, True, 1))
+
+    def test_linux_without_systemctl_is_unknown_not_off(self):
+        st = extras.probe_state({"kin": KIN}, run=lambda c: (None, ""), os_name="posix", platform="linux")
+        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (None, None, None))
+        b = extras.derive_block(st)
+        self.assertTrue(b["extras"]["wander"])
+
+    def test_windows_wander_follows_whether_an_ai_exists_and_nothing_is_scheduled(self):
+        st = extras.probe_state({"kin": KIN}, os_name="nt")
+        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (True, False, False))
+        st = extras.probe_state({"kin": []}, os_name="nt")
+        self.assertFalse(st["wander"])
+
+    def test_mac_reads_launchctl_labels(self):
+        out = "123\t0\tcom.everysynthetic.echobloom.wander\n-\t0\tcom.everysynthetic.echobloom.pulse\n"
+        st = extras.probe_state({"kin": KIN}, run=lambda c: (0, out), os_name="posix", platform="darwin")
+        self.assertEqual((st["wander"], st["reflection"], st["pulse"]), (True, False, True))
+
+
+class Migrate(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="eb_extras_")
+        self.state = {"wander": True, "reflection": False, "pulse": True, "kin_count": 2}
+
+    def rich(self):
+        return {"nodes": [{"name": "Local", "ip": "localhost"}], "kin": KIN + [{"name": "Bo", "model": "m"}],
+                "owner": {"name": "A"}, "vault_url": "http://localhost:8765", "wander_web": False,
+                "wander_roots": ["/home/a/books"], "future_key": {"a": [1, 2]}}
+
+    def test_migrates_from_state_and_changes_nothing_else(self):
+        before = self.rich(); p = cfg_file(self.d, before)
+        self.assertEqual(extras.migrate(p, state=self.state), "migrated")
+        after = json.loads(p.read_text())
+        added = {"extras", "advanced"}
+        self.assertEqual({k: v for k, v in after.items() if k not in added}, before)   # every old key, byte-for-byte equal
+        self.assertEqual(after["extras"]["wander"], True)
+        self.assertEqual(after["extras"]["reflection"], False)
+        self.assertEqual(after["extras"]["more_ais"], True)
+
+    def test_the_backup_is_the_untouched_original(self):
+        before = self.rich(); p = cfg_file(self.d, before)
+        original = p.read_bytes()
+        extras.migrate(p, state=self.state)
+        self.assertEqual((Path(self.d) / extras.BACKUP_NAME).read_bytes(), original)
+
+    def test_second_run_is_a_no_op_and_keeps_the_first_backup(self):
+        p = cfg_file(self.d, self.rich()); original = p.read_bytes()
+        extras.migrate(p, state=self.state)
+        once = p.read_bytes()
+        self.assertEqual(extras.migrate(p, state=dict(self.state, wander=False)), "already-recorded")
+        self.assertEqual(p.read_bytes(), once)
+        self.assertEqual((Path(self.d) / extras.BACKUP_NAME).read_bytes(), original)
+
+    def test_an_unreadable_file_is_left_exactly_as_it_is(self):
+        p = Path(self.d) / "kin_config.json"; p.write_text("{not json")
+        self.assertEqual(extras.migrate(p, state=self.state), "unreadable")
+        self.assertEqual(p.read_text(), "{not json")
+        self.assertFalse((Path(self.d) / extras.BACKUP_NAME).exists())
+
+    def test_no_file_and_no_ai_yet_write_nothing(self):
+        p = Path(self.d) / "kin_config.json"
+        self.assertEqual(extras.migrate(p, state=self.state), "missing"); self.assertFalse(p.exists())
+        cfg_file(self.d, {"nodes": [], "kin": [], "owner": {}})
+        self.assertEqual(extras.migrate(p, state=self.state), "no-ai-yet")
+        self.assertNotIn("extras", json.loads(p.read_text()))
+
+    def test_it_reads_the_machine_when_no_state_is_given(self):
+        p = cfg_file(self.d, {"kin": KIN})
+        run = fake_systemctl({"echo_bloom_wander.service": False, "echo_bloom_reflect.timer": True,
+                              "echo_bloom_pulse.service": True})
+        probe = lambda cfg: extras.probe_state(cfg, run=run, os_name="posix", platform="linux")
+        self.assertEqual(extras.migrate(p, probe=probe), "migrated")
+        e = json.loads(p.read_text())["extras"]
+        self.assertEqual((e["wander"], e["reflection"], e["pulse"]), (False, True, True))
+
+    def test_no_key_is_ever_removed_even_for_odd_files(self):
+        odd = {"kin": [{"name": "A"}, "junk", 7], "weird": None, "list": [1]}
+        p = cfg_file(self.d, odd)
+        extras.migrate(p, state=self.state)
+        after = json.loads(p.read_text())
+        for k, v in odd.items():
+            self.assertEqual(after[k], v)
+
+
+class Fresh(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="eb_extras_")
+
+    def test_first_install_gets_everything_off(self):
+        p = Path(self.d) / "kin_config.json"
+        self.assertEqual(extras.fresh(p), "fresh")
+        c = json.loads(p.read_text())
+        self.assertTrue(all(v is False for v in c["extras"].values())); self.assertFalse(c["advanced"]["cluster"])
+
+    def test_it_keeps_a_config_the_installer_just_wrote(self):
+        p = cfg_file(self.d, {"kin": KIN, "nodes": [], "owner": {"n": 1}})
+        self.assertEqual(extras.fresh(p), "fresh")
+        c = json.loads(p.read_text())
+        self.assertEqual(c["kin"], KIN); self.assertEqual(c["owner"], {"n": 1})
+
+    def test_an_existing_block_is_never_overwritten(self):
+        cfg = {"kin": KIN, "extras": {"wander": True}, "advanced": {"cluster": True}}
+        p = cfg_file(self.d, cfg)
+        self.assertEqual(extras.fresh(p), "already-recorded")
+        self.assertEqual(json.loads(p.read_text()), cfg)
+
+    def test_an_older_backup_is_never_overwritten(self):
+        p = cfg_file(self.d, {"kin": KIN}); bak = Path(self.d) / extras.BACKUP_NAME
+        bak.write_text("THE TRUE ORIGINAL")
+        extras.fresh(p)
+        self.assertEqual(bak.read_text(), "THE TRUE ORIGINAL")
+
+    def test_an_unreadable_file_is_not_replaced(self):
+        p = Path(self.d) / "kin_config.json"; p.write_text("{oops")
+        self.assertEqual(extras.fresh(p), "unreadable"); self.assertEqual(p.read_text(), "{oops")
+
+
+class SetSwitch(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="eb_extras_")
+
+    def test_flips_exactly_one_key(self):
+        cfg = dict(kin=KIN, **extras.fresh_block()); p = cfg_file(self.d, cfg)
+        out = extras.set_switch(p, "extras", "wander", True)
+        c = json.loads(p.read_text())
+        self.assertTrue(c["extras"]["wander"])
+        self.assertTrue(all(v is False for k, v in c["extras"].items() if k != "wander"))
+        self.assertEqual(c["kin"], KIN)
+        self.assertTrue(next(r for r in out["switches"] if r["key"] == "wander")["on"])
+
+    def test_switching_one_off_on_an_unrecorded_install_does_not_switch_the_others_off(self):
+        p = cfg_file(self.d, {"kin": KIN}); run = fake_systemctl({})
+        with mock.patch.object(extras, "probe_state", lambda cfg: {"wander": True, "reflection": True, "pulse": True, "kin_count": 1}):
+            extras.set_switch(p, "extras", "news", False)
+        e = json.loads(p.read_text())["extras"]
+        self.assertFalse(e["news"])
+        self.assertTrue(e["wander"] and e["reflection"] and e["pulse"] and e["naming_ritual"])
+
+    def test_refuses_unknown_switches_and_non_booleans_and_unreadable_files(self):
+        p = cfg_file(self.d, {"kin": KIN})
+        for g, k in (("extras", "teleport"), ("nope", "wander"), ("advanced", "wander")):
+            with self.assertRaises(KeyError): extras.set_switch(p, g, k, True)
+        for v in ("true", 1, None):
+            with self.assertRaises(ValueError): extras.set_switch(p, "extras", "wander", v)
+        bad = Path(self.d) / "bad.json"; bad.write_text("{")
+        with self.assertRaises(RuntimeError): extras.set_switch(bad, "extras", "wander", True)
+        self.assertEqual(bad.read_text(), "{")
+
+
+class Cli(unittest.TestCase):
+    def run_cli(self, *a):
+        return subprocess.run([sys.executable, str(ROOT / "scripts/extras.py"), *a], capture_output=True, text=True)
+
+    def test_fresh_migrate_show_through_the_command_line_install_sh_uses(self):
+        d = tempfile.mkdtemp(prefix="eb_extras_"); p = Path(d) / "kin_config.json"
+        r = self.run_cli("fresh", str(p)); self.assertEqual((r.returncode, r.stdout.strip()), (0, "fresh"))
+        r = self.run_cli("migrate", str(p)); self.assertEqual(r.stdout.strip(), "already-recorded")
+        r = self.run_cli("show", str(p)); self.assertTrue(json.loads(r.stdout)["recorded"])
+        self.assertEqual(self.run_cli("bogus").returncode, 2)
+
+
+class Routes(unittest.TestCase):
+    def client(self, cfg):
+        import main
+        from fastapi.testclient import TestClient
+        d = tempfile.mkdtemp(prefix="eb_extras_"); p = cfg_file(d, cfg)
+        self.main, self.p = main, p
+        prior = main.app.dependency_overrides.get(main.require_auth)
+        main.app.dependency_overrides[main.require_auth] = lambda: True
+        self.addCleanup(lambda: (main.app.dependency_overrides.pop(main.require_auth, None) if prior is None
+                                 else main.app.dependency_overrides.__setitem__(main.require_auth, prior)))
+        patch = mock.patch.object(main, "_KIN_CONFIG_PATH", p); patch.start(); self.addCleanup(patch.stop)
+        rl = mock.patch.object(main.cl, "reload_config", lambda: None); rl.start(); self.addCleanup(rl.stop)
+        return TestClient(main.app, raise_server_exceptions=False)
+
+    def test_settings_page_renders_and_is_in_the_nav(self):
+        r = self.client({"kin": KIN}).get("/settings")
+        self.assertEqual(r.status_code, 200, r.text[:300])
+        self.assertIn("/api/extras", r.text); self.assertIn('href="/settings"', r.text)
+
+    def test_api_shows_unrecorded_install_as_all_on(self):
+        d = self.client({"kin": KIN}).get("/api/extras").json()
+        self.assertFalse(d["recorded"]); self.assertTrue(all(r["on"] for r in d["switches"]))
+
+    def test_api_shows_fresh_block_as_all_off(self):
+        d = self.client(dict(kin=KIN, **extras.fresh_block())).get("/api/extras").json()
+        self.assertTrue(d["recorded"]); self.assertFalse(any(r["on"] for r in d["switches"]))
+
+    def test_post_flips_one_switch_and_validates(self):
+        c = self.client(dict(kin=KIN, **extras.fresh_block()))
+        r = c.post("/api/extras", json={"group": "extras", "key": "news", "on": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(json.loads(self.p.read_text())["extras"]["news"])
+        for bad in ({"group": "extras", "key": "nope", "on": True}, {"group": "extras", "key": "news", "on": "yes"}, {}):
+            self.assertEqual(c.post("/api/extras", json=bad).status_code, 400, bad)
+
+    def test_post_on_an_unreadable_config_changes_nothing(self):
+        c = self.client({"kin": KIN}); self.p.write_text("{broken")
+        self.assertEqual(c.post("/api/extras", json={"group": "extras", "key": "news", "on": False}).status_code, 409)
+        self.assertEqual(self.p.read_text(), "{broken")
+
+    def test_both_routes_need_the_login(self):
+        import main
+        from fastapi.testclient import TestClient
+        prior = main.app.dependency_overrides.pop(main.require_auth, None)
+        try:
+            c = TestClient(main.app, raise_server_exceptions=False, follow_redirects=False)
+            self.assertNotEqual(c.get("/api/extras").status_code, 200)
+            self.assertNotEqual(c.post("/api/extras", json={"group": "extras", "key": "news", "on": True}).status_code, 200)
+            self.assertNotEqual(c.get("/settings").status_code, 200)
+        finally:
+            if prior is not None:
+                main.app.dependency_overrides[main.require_auth] = prior
+
+    def test_onboarding_a_brand_new_config_writes_the_all_off_block_and_an_old_one_is_left_alone(self):
+        import main
+        from fastapi.testclient import TestClient
+        d = Path(tempfile.mkdtemp(prefix="eb_extras_"))
+        with mock.patch.object(main.Path, "home", classmethod(lambda cls: d)):
+            prior = main.app.dependency_overrides.get(main.require_auth)
+            main.app.dependency_overrides[main.require_auth] = lambda: True
+            try:
+                with mock.patch.object(main.cl, "reload_config", lambda: None), mock.patch.object(main.auth, "mark_setup_complete", lambda: None):
+                    c = TestClient(main.app, raise_server_exceptions=False)
+                    r = c.post("/api/onboard/save", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": [], "owner": {}})
+                    self.assertEqual(r.status_code, 200, r.text)
+                    cfgp = d / ".config/kin_app/kin_config.json"
+                    e = json.loads(cfgp.read_text())["extras"]
+                    self.assertTrue(all(v is False for v in e.values()))
+                    # a second save (config exists now) must not rewrite a block someone switched on
+                    extras.set_switch(cfgp, "extras", "news", True)
+                    c.post("/api/onboard/save", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": [], "owner": {}})
+                    self.assertTrue(json.loads(cfgp.read_text())["extras"]["news"])
+                    # an old install: config exists with no block; saving must not invent one
+                    cfgp.write_text(json.dumps({"kin": KIN, "nodes": [], "owner": {}}))
+                    c.post("/api/onboard/save", json={"kin": [{"name": "Ada", "model": "m"}], "nodes": [], "owner": {}})
+                    self.assertNotIn("extras", json.loads(cfgp.read_text()))
+            finally:
+                if prior is None: main.app.dependency_overrides.pop(main.require_auth, None)
+                else: main.app.dependency_overrides[main.require_auth] = prior
+
+
+class Wiring(unittest.TestCase):
+    def test_install_sh_writes_the_fresh_block_only_when_there_was_no_config_before_seeding(self):
+        s = (ROOT / "install.sh").read_text()
+        i = s.index('_had_kin_config=0')
+        j = s.index('seed_config "$SELECTED_MODEL" "$RITUAL_NAME"')
+        k = s.index('scripts/extras.py" fresh')
+        self.assertLess(i, j); self.assertLess(j, k)
+        self.assertIn('[[ "$_had_kin_config" -eq 0 ]]', s[j:k + 200])
+
+    def test_startup_records_extras_without_ever_stopping_the_app(self):
+        s = (ROOT / "main.py").read_text()
+        i = s.index("import extras as _extras\n        res = await asyncio.to_thread(_extras.migrate")
+        self.assertIn("except Exception:", s[i:i + 600])
+
+
+if __name__ == "__main__":
+    unittest.main()
