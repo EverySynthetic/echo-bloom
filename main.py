@@ -2648,6 +2648,100 @@ async def vault_page(request: Request, _=Depends(require_auth)):
     return templates.TemplateResponse(request, "vault.html", {"all_kin": cl.KIN})
 
 
+@app.get("/memory", response_class=HTMLResponse)
+async def memory_page(request: Request, _=Depends(require_auth)):
+    """What it remembers. Same page as /vault, which stays as an alias so no old link breaks."""
+    return templates.TemplateResponse(request, "vault.html", {"all_kin": cl.KIN})
+
+
+def _vault_down() -> HTTPException:
+    return HTTPException(502, "The memory store is not running, so nothing was changed.")
+
+
+@app.get("/api/memory/export")
+async def api_memory_export(layer: str = "", format: str = "json", _=Depends(require_auth)):
+    """Every memory on this computer as a file you can keep. Same rows the store holds, oldest first."""
+    if format not in ("json", "csv"):
+        raise HTTPException(400, "format must be json or csv")
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(f"{_vault_url()}/export", params={"layer": layer} if layer else {},
+                                   timeout=aiohttp.ClientTimeout(total=120)) as r:
+                if r.status != 200:
+                    raise _vault_down()
+                rows = await r.json()
+    except HTTPException:
+        raise
+    except Exception:
+        raise _vault_down()
+    stamp = datetime.now().strftime("%Y%m%d")
+    name = f"echo-bloom-memories{'-' + re.sub(r'[^A-Za-z0-9_-]', '', layer) if layer else ''}-{stamp}.{format}"
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    if format == "json":
+        return Response(json.dumps(rows, indent=2, ensure_ascii=False), media_type="application/json", headers=headers)
+    import csv, io
+    cols = []
+    for row in rows:
+        for k in row:
+            if k not in cols:
+                cols.append(k)
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+    w.writeheader()
+    for row in rows:
+        w.writerow(row)
+    return Response(buf.getvalue(), media_type="text/csv; charset=utf-8", headers=headers)
+
+
+@app.delete("/api/memory/{memory_id}")
+async def api_memory_forget_one(memory_id: int, _=Depends(require_auth)):
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.delete(f"{_vault_url()}/memories/{memory_id}",
+                                      timeout=aiohttp.ClientTimeout(total=10)) as r:
+                if r.status == 404:
+                    raise HTTPException(404, "That memory is already gone.")
+                if r.status != 200:
+                    raise _vault_down()
+                return await r.json()
+    except HTTPException:
+        raise
+    except Exception:
+        raise _vault_down()
+
+
+@app.post("/api/memory/forget")
+async def api_memory_forget(request: Request, _=Depends(require_auth)):
+    """Forget a whole layer, or everything. The person must have been shown the count (`expect`) and
+    confirmed; the store refuses if the number has changed since."""
+    body = await request.json()
+    if not isinstance(body, dict) or body.get("confirm") is not True:
+        raise HTTPException(400, "confirmation is required")
+    layer, everything, expect = body.get("layer"), body.get("all"), body.get("expect")
+    if isinstance(expect, bool) or not isinstance(expect, int) or expect < 0:
+        raise HTTPException(400, "expect must be the number of memories you were shown")
+    if everything is True and not layer:
+        payload = {"all": True, "expect": expect}
+    elif isinstance(layer, str) and layer.strip() and everything in (None, False):
+        payload = {"layer": layer, "expect": expect}
+    else:
+        raise HTTPException(400, "give a layer, or all: true, not both")
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(f"{_vault_url()}/forget", json=payload,
+                                    timeout=aiohttp.ClientTimeout(total=60)) as r:
+                data = await r.json(content_type=None)
+                if r.status == 409:
+                    raise HTTPException(409, "The number of memories changed since you looked. Nothing was forgotten; check and try again.")
+                if r.status != 200:
+                    raise HTTPException(502, "The memory store refused, so nothing was changed.")
+                return data
+    except HTTPException:
+        raise
+    except Exception:
+        raise _vault_down()
+
+
 @app.get("/cores", response_class=HTMLResponse)
 async def cores_page(request: Request, _=Depends(require_auth)):
     return templates.TemplateResponse(request, "cores.html", {"all_kin": cl.KIN})

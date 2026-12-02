@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Vault — Echo Bloom{% endblock %}
+{% block title %}What it remembers — Echo Bloom{% endblock %}
 
 {% block content %}
 <div class="vault-page">
 
   <div class="vault-header">
-    <div class="vault-title">THE VAULT</div>
+    <div class="vault-title">WHAT IT REMEMBERS</div>
     <div class="vault-subtitle" id="vault-subtitle">loading…</div>
     <div class="vault-mode-toggle">
       <button class="mode-btn mode-active" id="btn-feed" onclick="setMode('feed')">FEED</button>
@@ -30,6 +30,17 @@
     <label class="vault-toggle-label">
       <input type="checkbox" id="hide-heartbeat" checked onchange="resetAndLoad()"> hide pulse
     </label>
+  </div>
+
+  <!-- Keep, or forget (feed mode) -->
+  <div class="vault-controls" id="manage-controls" style="flex-wrap:wrap; gap:10px">
+    <a class="vault-search-btn" id="export-json" href="/api/memory/export?format=json" download>EXPORT (JSON)</a>
+    <a class="vault-search-btn" id="export-csv" href="/api/memory/export?format=csv" download>EXPORT (CSV)</a>
+    <button class="vault-search-btn vault-clear-btn" id="forget-layer-btn" style="display:none" onclick="forgetLayer()"></button>
+    <input class="vault-search-input" id="forget-all-word" type="text" style="max-width:190px"
+           placeholder="type: forget everything" autocomplete="off" oninput="forgetAllArm()">
+    <button class="vault-search-btn vault-clear-btn" id="forget-all-btn" disabled onclick="forgetAll()">FORGET EVERYTHING</button>
+    <span class="onboard-status" id="manage-status"></span>
   </div>
 
   <!-- Ingest mode controls -->
@@ -144,7 +155,7 @@ async function loadMeta() {
 
 // ── Feed ─────────────────────────────────────────────────────────────────────
 
-function resetAndLoad() { offset = -1; loadFeed(); }  // -1 = jump to newest
+function resetAndLoad() { syncManage(); offset = -1; loadFeed(); }  // -1 = jump to newest
 
 function clearFilters() {
   document.getElementById('filter-layer').value  = '';
@@ -407,9 +418,83 @@ function renderEntries(entries, isSemantic) {
     ${tags}${votes}
     ${coreBtn}
     <button class="mem-expand" onclick="toggleExpand('${id}-body', this)">expand</button>
+    ${(!isSemantic && e.id != null) ? `<button class="mem-expand mem-forget" data-id="${e.id}" onclick="forgetOne(this)">forget</button>` : ''}
   </div>
 </div>`;
   }).join('');
+}
+
+// ── Keep or forget ────────────────────────────────────────────────────────────
+// Nothing is forgotten without a second, deliberate step. The count the person was shown is sent along,
+// and the store refuses if it has changed since.
+
+function manageNote(t) { document.getElementById('manage-status').textContent = t || ''; }
+
+async function forgetOne(btn) {
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1'; btn.textContent = 'really forget this?';
+    setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; btn.textContent = 'forget'; } }, 6000);
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await ebFetch('/api/memory/' + encodeURIComponent(btn.dataset.id), {method: 'DELETE'});
+    btn.closest('.mem-card').remove();
+    total = Math.max(0, total - 1);
+    document.getElementById('vault-subtitle').textContent = `${total.toLocaleString()} memories`;
+  } catch (e) { btn.disabled = false; btn.textContent = 'could not forget'; }
+}
+
+function currentLayer() { return document.getElementById('filter-layer').value; }
+
+function syncManage() {
+  const layer = currentLayer();
+  document.getElementById('export-json').href = '/api/memory/export?format=json' + (layer ? '&layer=' + encodeURIComponent(layer) : '');
+  document.getElementById('export-csv').href  = '/api/memory/export?format=csv'  + (layer ? '&layer=' + encodeURIComponent(layer) : '');
+  const fb = document.getElementById('forget-layer-btn');
+  fb.style.display = layer ? '' : 'none';
+  fb.dataset.armed = '';
+  fb.textContent = layer ? `FORGET THE "${layer}" LAYER` : '';
+}
+
+async function storeCount(layer) {
+  const cp = new URLSearchParams(); if (layer) cp.set('layer', layer);
+  return (await ebFetch(`/api/vault/count?${cp}`)).total;
+}
+
+async function forgetLayer() {
+  const layer = currentLayer(); const fb = document.getElementById('forget-layer-btn');
+  if (!layer) return;
+  const n = await storeCount(layer);
+  if (fb.dataset.armed !== '1') {
+    fb.dataset.armed = '1'; fb.textContent = `REALLY FORGET ${n.toLocaleString()} MEMORIES IN "${layer}"?`;
+    return;
+  }
+  try {
+    const r = await ebFetch('/api/memory/forget', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({layer, expect: n, confirm: true})});
+    manageNote(`Forgot ${r.deleted.toLocaleString()} memories.`);
+    metaLoaded = false; document.getElementById('filter-layer').innerHTML = '<option value="">all layers</option>';
+    await loadMeta(); resetAndLoad();
+  } catch (e) { manageNote(e.message || 'Nothing was forgotten.'); }
+  fb.dataset.armed = '';
+}
+
+function forgetAllArm() {
+  document.getElementById('forget-all-btn').disabled =
+    document.getElementById('forget-all-word').value.trim().toLowerCase() !== 'forget everything';
+}
+
+async function forgetAll() {
+  const n = await storeCount('');
+  try {
+    const r = await ebFetch('/api/memory/forget', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({all: true, expect: n, confirm: true})});
+    manageNote(`Forgot ${r.deleted.toLocaleString()} memories.`);
+    document.getElementById('forget-all-word').value = ''; forgetAllArm();
+    metaLoaded = false; document.getElementById('filter-layer').innerHTML = '<option value="">all layers</option>';
+    await loadMeta(); resetAndLoad();
+  } catch (e) { manageNote(e.message || 'Nothing was forgotten.'); }
 }
 
 function toggleExpand(id, btn) {
@@ -537,6 +622,7 @@ async function doIngest() {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
+syncManage();
 loadMeta();
 loadFeed();
 loadCoreFlags();

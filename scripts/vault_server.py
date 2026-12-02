@@ -447,11 +447,13 @@ def recall(
     layer:  str = "",
     author: str = "",
     search: str = "",
+    exclude_layer: str = "",
     limit:  int = Query(20, le=200),
     offset: int = Query(0,  ge=0),
 ):
     clauses, params = [], []
     if layer:  clauses.append("layer  = ?");  params.append(layer)
+    if exclude_layer: clauses.append("layer != ?"); params.append(exclude_layer)
     if author: clauses.append("author = ?");  params.append(author)
     if search: clauses.append("content LIKE ?"); params.append(f"%{search}%")
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
@@ -561,9 +563,10 @@ def search_semantic(
 
 
 @app.get("/count")
-def count(layer: str = "", author: str = "", search: str = ""):
+def count(layer: str = "", author: str = "", search: str = "", exclude_layer: str = ""):
     clauses, params = [], []
     if layer:  clauses.append("layer  = ?");  params.append(layer)
+    if exclude_layer: clauses.append("layer != ?"); params.append(exclude_layer)
     if author: clauses.append("author = ?");  params.append(author)
     if search: clauses.append("content LIKE ?"); params.append(f"%{search}%")
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
@@ -615,6 +618,50 @@ def delete_memory(memory_id: int):
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail="Memory not found")
     return {"deleted": memory_id}
+
+
+@app.get("/export")
+def export(layer: str = ""):
+    """Every memory as plain rows, oldest first, for the person who owns them.
+
+    All columns of the table (no embeddings: those are derived and can be rebuilt). Optional layer.
+    """
+    where, params = ("WHERE layer = ?", [layer]) if layer else ("", [])
+    with db() as conn:
+        rows = conn.execute(f"SELECT * FROM memories {where} ORDER BY id ASC", params).fetchall()
+    return [row_to_dict(r) for r in rows]
+
+
+class ForgetIn(BaseModel):
+    layer:  str = ""          # one layer, or leave empty and set all
+    all:    bool = False
+    expect: int            # how many the person was shown; refuse if the store has changed since
+
+
+@app.post("/forget")
+def forget(body: ForgetIn):
+    """Delete one whole layer, or everything, but only if exactly `expect` memories would go.
+
+    The count guard means "forget these 412" can never silently become "forget these 9,000".
+    Vectors go with their memories; the full-text index follows through its trigger.
+    """
+    if bool(body.layer) == bool(body.all):
+        raise HTTPException(status_code=400, detail="give exactly one of: layer, all")
+    with db() as conn:
+        if body.all:
+            n = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
+        else:
+            n = conn.execute("SELECT COUNT(*) FROM memories WHERE layer = ?", (body.layer,)).fetchone()[0]
+        if n != body.expect:
+            raise HTTPException(status_code=409, detail=f"the store has {n} memories there now, not {body.expect}")
+        if body.all:
+            conn.execute("DELETE FROM memory_vectors")
+            conn.execute("DELETE FROM memories")
+        else:
+            conn.execute("DELETE FROM memory_vectors WHERE memory_id IN (SELECT id FROM memories WHERE layer = ?)",
+                         (body.layer,))
+            conn.execute("DELETE FROM memories WHERE layer = ?", (body.layer,))
+    return {"deleted": n}
 
 
 # ── Run ────────────────────────────────────────────────────────────────────────
