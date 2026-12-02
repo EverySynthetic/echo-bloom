@@ -13,6 +13,13 @@
   <div id="st-list" class="selfcheck-list"><div class="selfcheck-row selfcheck-row--wait">loading…</div></div>
   <div class="onboard-status" id="st-status" role="status"></div>
 
+  <div id="st-folders" class="selfcheck-list" style="margin-top:16px; padding:14px 16px">
+    <div class="onboard-title" style="font-size:17px">Folders it may read while you're away</div>
+    <div class="onboard-desc" id="st-folders-why">Choose the folders it may read first. Until you do, "Thinks while you're away" cannot be turned on, and it never reads anything outside the folders listed here. One folder per line.</div>
+    <textarea class="onboard-input" id="st-roots" rows="3" style="width:100%" placeholder="/home/you/Documents/notes" aria-label="Folders it may read, one per line"></textarea>
+    <div style="margin-top:8px"><button type="button" class="onboard-btn" id="st-save-folders">Save folders</button></div>
+  </div>
+
   <div class="onboard-title" style="margin-top:28px">ALWAYS ON</div>
   <div class="selfcheck-list">
     <div class="selfcheck-row"><span class="selfcheck-dot">●</span><span class="selfcheck-label">Your AI may say no or not now</span><span class="selfcheck-fix">on</span></div>
@@ -25,7 +32,12 @@
 <script>
 function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
 function say(t) { document.getElementById('st-status').textContent = t || ''; }
+function paintFolders(d) {
+  const box = document.getElementById('st-roots');
+  if (document.activeElement !== box) box.value = (d.wander_roots || []).join('\n');
+}
 function paint(d) {
+  paintFolders(d);
   document.getElementById('st-list').innerHTML = d.switches.map(r => {
     const state = r.on ? 'on' : 'off';
     const control = r.available
@@ -49,6 +61,18 @@ document.getElementById('st-list').addEventListener('click', async (ev) => {
       body: JSON.stringify({group: b.dataset.group, key: b.dataset.key, on: b.dataset.on !== '1'})});
     paint(d);
   } catch (e) { say(e.message || 'Could not change that. Nothing was changed.'); b.disabled = false; }
+});
+document.getElementById('st-save-folders').addEventListener('click', async () => {
+  const roots = document.getElementById('st-roots').value.split('\n').map(x => x.trim()).filter(Boolean);
+  say('');
+  try {
+    // web stays whatever "Reads the news" says; this only sets the folders
+    const cur = await ebFetch('/api/wander-settings');
+    await ebFetch('/api/wander-settings', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({web: cur.web, roots: roots})});
+    say(roots.length ? 'Folders saved. It will read only these.' : 'No folders chosen.');
+    load();
+  } catch (e) { say(e.message || 'Could not save the folders.'); }
 });
 load();
 </script>

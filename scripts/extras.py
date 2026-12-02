@@ -79,11 +79,28 @@ def view(cfg, kind=None):
         rows.append({"key": k, "group": "extras", "label": LABELS[k], "on": is_on(cfg, k), "available": avail(k)})
     for k in ADVANCED_KEYS:
         rows.append({"key": k, "group": "advanced", "label": LABELS[k], "on": advanced_on(cfg, k), "available": True})
-    return {"recorded": has_block(cfg), "kind": kind, "switches": rows}
+    roots = [r for r in (cfg.get("wander_roots") or []) if isinstance(r, str) and r.strip()] if isinstance(cfg, dict) else []
+    return {"recorded": has_block(cfg), "kind": kind, "switches": rows,
+            "wander_roots": roots, "needs_folders": not roots}
 
 
 def fresh_block():
-    return {"extras": {k: False for k in EXTRA_KEYS}, "advanced": {k: False for k in ADVANCED_KEYS}}
+    """A first install: every Extra off, and the web off as its own setting (wander_web is the key the wander
+    script already reads; the "Reads the news" switch IS that setting). No folders are recorded, so wandering
+    cannot be turned on until the person has chosen what it may read."""
+    return {"extras": {k: False for k in EXTRA_KEYS}, "advanced": {k: False for k in ADVANCED_KEYS},
+            "wander_web": False}
+
+
+def merge_fresh(cfg):
+    """Add the fresh block to a config without overwriting a wander_web the person already has."""
+    out = dict(cfg)
+    for k, v in fresh_block().items():
+        if k == "wander_web":
+            out.setdefault(k, v)
+        else:
+            out[k] = v
+    return out
 
 
 def derive_block(state):
@@ -102,7 +119,7 @@ def derive_block(state):
             "pulse": on(state.get("pulse")),
             "more_ais": int(state.get("kin_count") or 0) > 1,
             "naming_ritual": True,   # the button is there today
-            "news": True,            # wander_web defaults on today
+            "news": state.get("web") is not False,   # the real wander_web setting; on by default today
         },
         "advanced": {"cluster": True},   # the cluster pages stay reachable for existing customers
     }
@@ -127,7 +144,8 @@ def probe_state(cfg, run=_run, os_name=None, platform=None, agents_dir=None):
     os_name = os_name or os.name
     platform = platform or sys.platform
     kin_count = len([k for k in (cfg.get("kin") or []) if isinstance(k, dict)]) if isinstance(cfg, dict) else 0
-    st = {"wander": None, "reflection": None, "pulse": None, "kin_count": kin_count}
+    web = (cfg.get("wander_web", True) is not False) if isinstance(cfg, dict) else True
+    st = {"wander": None, "reflection": None, "pulse": None, "kin_count": kin_count, "web": web}
 
     if os_name == "nt":
         # Windows: main.py starts the roundtable (wander) once an AI exists. Whether the nightly note or the
@@ -257,8 +275,7 @@ def fresh(path=CONFIG_PATH):
         return problem
     if has_block(cfg):
         return "already-recorded"
-    new = dict(cfg)
-    new.update(fresh_block())
+    new = merge_fresh(cfg)
     _atomic_write(path, new)
     return "fresh"
 
@@ -291,6 +308,8 @@ def set_switch(path, group, key, value):
     if not isinstance(cfg[group], dict):
         cfg[group] = {}
     cfg[group][key] = value
+    if (group, key) == ("extras", "news"):
+        cfg["wander_web"] = value          # the switch and the setting are one thing
     _atomic_write(path, cfg)
     return view(cfg)
 

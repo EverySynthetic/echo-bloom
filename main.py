@@ -2405,6 +2405,8 @@ async def api_wander_settings_set(request: Request, _=Depends(require_auth)):
     else:
         c = {}
     c["wander_web"] = body["web"]
+    if isinstance(c.get("extras"), dict):
+        c["extras"]["news"] = body["web"]          # the "Reads the news" switch is this setting
     if roots and roots != [str(Path.home())]:
         c["wander_roots"] = roots
     else:
@@ -2451,6 +2453,12 @@ async def api_extras_set(request: Request, _=Depends(require_auth)):
     kind = _eu.platform_kind()
     if group == "extras" and not _eu.available(key, kind):
         raise HTTPException(409, "That one is not available on this computer yet. Nothing was changed.")
+    # Thinking while you're away reads files. It starts only after the person has said which folders; the
+    # default (the whole home folder) is never a choice made for them. Switching OFF is always allowed.
+    if (group, key, on) == ("extras", "wander", True):
+        roots = [r for r in (_load_kin_cfg().get("wander_roots") or []) if isinstance(r, str) and r.strip()]
+        if not roots:
+            raise HTTPException(409, "Choose the folders it may read first. Nothing was changed.")
     # The nightly note needs the pulse to have anything to write about: they go together.
     keys = ["reflection", "pulse"] if (group, key) == ("extras", "reflection") else [key]
     applied = []
@@ -2472,6 +2480,9 @@ async def api_extras_set(request: Request, _=Depends(require_auth)):
             await asyncio.to_thread(_eu.apply, done, not on, kind, _eu._run, None, _win_wander)
         raise HTTPException(409, str(e))
     cl.reload_config()
+    if (group, key) == ("extras", "news") and _extras.is_on(_load_kin_cfg(), "wander"):
+        # wandering only reads this setting when it starts: restart it so the page and the process agree
+        await asyncio.to_thread(_eu.restart_wander, kind, _eu._run, _win_wander)
     return _extras.view(_load_kin_cfg(), kind=kind)
 
 
@@ -4219,7 +4230,7 @@ async def api_onboard_save(request: Request, _=Depends(require_auth)):
     merged = dict(existing)
     if not config_path.exists():
         import extras as _extras
-        merged.update(_extras.fresh_block())   # first install: every Extra off; the Windows autostart and the
+        merged = _extras.merge_fresh(merged)   # first install: every Extra off; the Windows autostart and the
                                                # Linux/Mac installer both honour it (E1), so Settings tells the truth
     merged["nodes"]     = body.get("nodes", [])
     merged["kin"]       = kin_list

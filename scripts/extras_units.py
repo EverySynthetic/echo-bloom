@@ -113,3 +113,22 @@ def apply(key, on, kind=None, run=_run, agents_dir=None, win_wander=None):
         return {"ok": True, "detail": ("loaded " if on else "unloaded ") + ", ".join(done)}
     except Exception as e:
         return {"ok": False, "detail": f"{type(e).__name__}: {e}"}
+
+
+def restart_wander(kind=None, run=_run, win_wander=None):
+    """Wandering reads its settings only when it starts. When a setting it reads changes while it runs, restart it
+    so the page and the process agree. Returns {"ok", "detail"}; never raises."""
+    try:
+        kind = kind or platform_kind()
+        if kind == "linux":
+            rc, out = run(["systemctl", "--user", "restart", "echo_bloom_wander.service"])
+        elif kind == "mac":
+            rc, out = run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{PREFIX}.wander"])
+        else:
+            if win_wander is None:
+                return {"ok": False, "detail": "no way to restart wandering here"}
+            win_wander(False)
+            return {"ok": bool(win_wander(True)), "detail": "roundtable restarted"}
+        return {"ok": rc == 0, "detail": "restarted wandering" if rc == 0 else out.strip()[:160]}
+    except Exception as e:
+        return {"ok": False, "detail": f"{type(e).__name__}: {e}"}

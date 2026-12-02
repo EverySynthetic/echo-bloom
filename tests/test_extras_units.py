@@ -165,7 +165,7 @@ class Routes(unittest.TestCase):
     def flags(self): return json.loads(self.p.read_text())["extras"]
 
     def test_turning_wander_on_starts_the_unit_then_records_it(self):
-        c = self.client(dict(kin=KIN, **extras.fresh_block()))
+        c = self.client(dict(kin=KIN, wander_roots=["/home/a/books"], **extras.fresh_block()))
         r = c.post("/api/extras", json={"group": "extras", "key": "wander", "on": True})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(self.sd.state["echo_bloom_wander.service"]); self.assertTrue(self.flags()["wander"])
@@ -181,7 +181,7 @@ class Routes(unittest.TestCase):
         self.assertFalse(self.flags()["reflection"] or self.flags()["pulse"])
 
     def test_when_the_unit_cannot_be_changed_the_flag_does_not_move_and_the_person_is_told(self):
-        c = self.client(dict(kin=KIN, **extras.fresh_block()), sd=FakeSystemd(fail=["echo_bloom_wander.service"]))
+        c = self.client(dict(kin=KIN, wander_roots=["/home/a/books"], **extras.fresh_block()), sd=FakeSystemd(fail=["echo_bloom_wander.service"]))
         r = c.post("/api/extras", json={"group": "extras", "key": "wander", "on": True})
         self.assertEqual(r.status_code, 409); self.assertIn("nothing was changed", r.text)
         self.assertFalse(self.flags()["wander"])
@@ -195,7 +195,7 @@ class Routes(unittest.TestCase):
         self.assertFalse(self.flags()["reflection"] or self.flags()["pulse"])
 
     def test_windows_refuses_what_it_cannot_do_and_runs_the_roundtable_for_wander(self):
-        c = self.client(dict(kin=KIN, **extras.fresh_block()), kind="windows")
+        c = self.client(dict(kin=KIN, wander_roots=["/home/a/books"], **extras.fresh_block()), kind="windows")
         r = c.post("/api/extras", json={"group": "extras", "key": "reflection", "on": True})
         self.assertEqual(r.status_code, 409); self.assertFalse(self.flags()["reflection"])
         with mock.patch.object(self.main, "_start_roundtable", lambda: {"started": True}):
@@ -218,6 +218,104 @@ class Routes(unittest.TestCase):
                   "may end a conversation", "two minutes later", "deletes nothing"):
             self.assertIn(s, html)
         self.assertNotIn("arrive in a following update", html)
+
+
+class FoldersFirst(unittest.TestCase):
+    """Don's yes #2: choose folders first; the web is its own switch; existing installs are left as they are."""
+    def client(self, cfg, sd=None):
+        return Routes.client(self, cfg, sd=sd)
+    flags = Routes.flags
+    addCleanup = unittest.TestCase.addCleanup
+
+    def test_a_fresh_install_cannot_turn_wandering_on_until_folders_are_chosen(self):
+        sd = FakeSystemd(enabled=["echo_bloom_vault"])
+        c = self.client(dict(kin=KIN, **extras.fresh_block()), sd=sd)
+        r = c.post("/api/extras", json={"group": "extras", "key": "wander", "on": True})
+        self.assertEqual(r.status_code, 409); self.assertIn("Choose the folders it may read first", r.text)
+        self.assertEqual(sd.calls, [])                                           # no unit was touched
+        self.assertFalse(self.flags()["wander"]); self.assertNotIn("wander_roots", json.loads(self.p.read_text()))
+
+    def test_with_folders_chosen_it_turns_on_and_uses_only_those_folders(self):
+        c = self.client(dict(kin=KIN, **extras.fresh_block()))
+        folder = tempfile.mkdtemp(prefix="eb_books_")
+        r = c.post("/api/wander-settings", json={"web": False, "roots": [folder]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(json.loads(self.p.read_text())["wander_roots"], [folder])
+        self.assertEqual(c.post("/api/extras", json={"group": "extras", "key": "wander", "on": True}).status_code, 200)
+        self.assertTrue(self.sd.state["echo_bloom_wander.service"]); self.assertTrue(self.flags()["wander"])
+        import config as cfgmod
+        self.assertEqual(cfgmod.wander_settings(json.loads(self.p.read_text())), {"web": False, "roots": [folder]})
+
+    def test_choosing_only_the_home_folder_is_not_a_choice(self):
+        c = self.client(dict(kin=KIN, **extras.fresh_block()))
+        c.post("/api/wander-settings", json={"web": False, "roots": [str(Path.home())]})
+        self.assertEqual(c.post("/api/extras", json={"group": "extras", "key": "wander", "on": True}).status_code, 409)
+
+    def test_switching_wandering_off_never_needs_folders(self):
+        sd = FakeSystemd(enabled=["echo_bloom_wander.service"])
+        c = self.client({"kin": KIN, "extras": {"wander": True, "reflection": False, "naming_ritual": True, "more_ais": False, "news": True, "pulse": False}, "advanced": {"cluster": True}}, sd=sd)
+        self.assertEqual(c.post("/api/extras", json={"group": "extras", "key": "wander", "on": False}).status_code, 200)
+        self.assertFalse(sd.state["echo_bloom_wander.service"])
+
+    def test_a_fresh_install_has_the_web_off_and_the_news_switch_is_that_setting(self):
+        b = extras.fresh_block()
+        self.assertIs(b["wander_web"], False); self.assertIs(b["extras"]["news"], False)
+        import config as cfgmod
+        self.assertFalse(cfgmod.wander_settings(dict(kin=KIN, **b))["web"])        # what the wander script will read
+        d = Path(tempfile.mkdtemp()) / "kin_config.json"; d.write_text(json.dumps({"kin": KIN}))
+        extras.fresh(d); self.assertIs(json.loads(d.read_text())["wander_web"], False)
+
+    def test_an_installer_run_never_overwrites_a_web_setting_the_person_already_has(self):
+        d = Path(tempfile.mkdtemp()) / "kin_config.json"; d.write_text(json.dumps({"kin": KIN, "wander_web": True}))
+        extras.fresh(d); self.assertIs(json.loads(d.read_text())["wander_web"], True)
+
+    def test_the_news_switch_changes_the_real_setting_and_restarts_wandering_if_it_runs(self):
+        sd = FakeSystemd(enabled=["echo_bloom_wander.service"])
+        cfg = dict(kin=KIN, wander_roots=["/home/a/books"], **extras.fresh_block()); cfg["extras"]["wander"] = True
+        c = self.client(cfg, sd=sd)
+        self.assertEqual(c.post("/api/extras", json={"group": "extras", "key": "news", "on": True}).status_code, 200)
+        self.assertIs(json.loads(self.p.read_text())["wander_web"], True); self.assertTrue(self.flags()["news"])
+        self.assertIn(["systemctl", "--user", "restart", "echo_bloom_wander.service"], sd.calls)   # it reads the setting at start
+        sd.calls.clear()
+        c.post("/api/extras", json={"group": "extras", "key": "news", "on": False})
+        self.assertIs(json.loads(self.p.read_text())["wander_web"], False)
+
+    def test_the_news_switch_does_not_restart_anything_when_wandering_is_off(self):
+        sd = FakeSystemd()
+        c = self.client(dict(kin=KIN, **extras.fresh_block()), sd=sd)
+        c.post("/api/extras", json={"group": "extras", "key": "news", "on": True})
+        self.assertEqual(sd.calls, [])
+
+    def test_the_old_web_checkbox_and_the_news_switch_stay_one_setting(self):
+        c = self.client(dict(kin=KIN, **extras.fresh_block()))
+        c.post("/api/wander-settings", json={"web": True, "roots": []})
+        self.assertTrue(self.flags()["news"]); self.assertIs(json.loads(self.p.read_text())["wander_web"], True)
+        c.post("/api/wander-settings", json={"web": False, "roots": []})
+        self.assertFalse(self.flags()["news"])
+
+    def test_existing_installs_keep_their_folders_and_web_setting_byte_for_byte(self):
+        d = Path(tempfile.mkdtemp()) / "kin_config.json"
+        before = {"kin": KIN, "wander_roots": ["/home/a/books", "/home/a/notes"], "wander_web": False, "nodes": [], "owner": {}}
+        d.write_text(json.dumps(before))
+        extras.migrate(d, probe=lambda c: extras.probe_state(c, run=FakeSystemd(enabled=["echo_bloom_wander.service"]), os_name="posix", platform="linux"))
+        after = json.loads(d.read_text())
+        for k in ("wander_roots", "wander_web", "nodes", "owner", "kin"):
+            self.assertEqual(after[k], before[k], k)
+        self.assertFalse(after["extras"]["news"])                                   # recorded as what it really is
+        d.write_text(json.dumps({"kin": KIN}))                                       # no web setting at all: it was on by default
+        extras.migrate(d, probe=lambda c: extras.probe_state(c, run=FakeSystemd(), os_name="posix", platform="linux"))
+        self.assertTrue(json.loads(d.read_text())["extras"]["news"]); self.assertNotIn("wander_web", json.loads(d.read_text()))
+
+    def test_settings_shows_the_folder_chooser_and_says_why(self):
+        html = self.client({"kin": KIN}).get("/settings").text
+        for s in ('id="st-folders"', 'id="st-roots"', "Save folders", "/api/wander-settings", "Choose the folders it may read first"):
+            self.assertIn(s, html)
+
+    def test_the_view_tells_the_page_whether_folders_are_needed(self):
+        c = self.client(dict(kin=KIN, **extras.fresh_block()))
+        self.assertTrue(c.get("/api/extras").json()["needs_folders"])
+        c2 = self.client(dict(kin=KIN, wander_roots=["/x"], **extras.fresh_block()))
+        d = c2.get("/api/extras").json(); self.assertFalse(d["needs_folders"]); self.assertEqual(d["wander_roots"], ["/x"])
 
 
 def fn(src, name):
