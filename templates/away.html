@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}While you were away — Echo Bloom{% endblock %}
+
+{% block content %}
+<div class="selfcheck-page">
+  <div class="onboard-title">WHILE YOU WERE AWAY</div>
+  <div class="onboard-desc" id="aw-intro">
+    Everything Echo Bloom did on its own, one line each: a file it read, a page it looked up, a note it
+    wrote, an email it sent. It says what and which, never what was in it. Nothing is sent anywhere from
+    this page. Lines older than <span id="aw-days">90</span> days are removed.
+  </div>
+  <div class="onboard-desc" id="aw-empty" style="display:none"></div>
+  <div class="selfcheck-actions">
+    <select class="vault-filter" id="aw-actor" onchange="loadAway()"><option value="">everyone</option></select>
+    <a class="onboard-btn onboard-btn-add" id="aw-json" href="/api/away/export?format=json" download>EXPORT (JSON)</a>
+    <a class="onboard-btn onboard-btn-add" id="aw-csv" href="/api/away/export?format=csv" download>EXPORT (CSV)</a>
+    <span class="onboard-status" id="aw-count"></span>
+  </div>
+  <div id="aw-list" class="selfcheck-list"><div class="selfcheck-row selfcheck-row--wait">loading…</div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+let actorsLoaded = false;
+async function loadAway() {
+  const list = document.getElementById('aw-list');
+  const actor = document.getElementById('aw-actor').value;
+  try {
+    const d = await ebFetch('/api/away?limit=200' + (actor ? '&actor=' + encodeURIComponent(actor) : ''));
+    document.getElementById('aw-days').textContent = d.retention_days;
+    if (!actorsLoaded) {
+      const sel = document.getElementById('aw-actor');
+      d.actors.forEach(a => { const o = document.createElement('option'); o.value = a; o.textContent = a; sel.appendChild(o); });
+      actorsLoaded = true;
+    }
+    document.getElementById('aw-count').textContent = d.total.toLocaleString() + ' lines';
+    const empty = document.getElementById('aw-empty');
+    if (!d.entries.length) {
+      empty.style.display = '';
+      empty.textContent = d.acting_extras.length
+        ? 'Nothing yet. Turned on and able to act while you are away: ' + d.acting_extras.join(', ') + '.'
+        : 'Nothing yet. Nothing in Echo Bloom acts on its own while you are away, so this list stays empty until you turn something on.';
+      list.innerHTML = '';
+      return;
+    }
+    empty.style.display = 'none';
+    list.innerHTML = d.entries.map(r =>
+      '<div class="selfcheck-row"><span class="selfcheck-dot">·</span><span class="selfcheck-label"><strong>' + esc(r.actor) +
+      '</strong> ' + esc(r.action) + (r.detail ? ' — ' + esc(r.detail) : '') +
+      '</span><span class="selfcheck-fix">' + esc(r.ts) + '</span></div>').join('');
+  } catch (e) {
+    list.innerHTML = '<div class="selfcheck-row selfcheck-row--fix">Could not read the list.</div>';
+  }
+}
+loadAway();
+</script>
+{% endblock %}

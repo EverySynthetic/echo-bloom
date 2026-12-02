@@ -2415,6 +2415,50 @@ async def api_extras_set(request: Request, _=Depends(require_auth)):
     return out
 
 
+# ── While you were away (quiet-watcher step E3) ────────────────────────────────
+# A plain list of what the AI did on its own. Read-only: nothing here changes anything.
+
+def _away_mod():
+    import away_log
+    return away_log
+
+
+@app.get("/away", response_class=HTMLResponse)
+async def away_page(request: Request, _=Depends(require_auth)):
+    return templates.TemplateResponse(request, "away.html", {})
+
+
+@app.get("/api/away")
+async def api_away(limit: int = 50, offset: int = 0, actor: str = "", _=Depends(require_auth)):
+    import extras as _extras
+    a = _away_mod()
+    cfg = _load_kin_cfg()
+    acting = [_extras.LABELS[k] for k in ("wander", "reflection") if _extras.is_on(cfg, k)]
+    return {"entries": await asyncio.to_thread(a.recent, limit, offset, actor),
+            "total": await asyncio.to_thread(a.count, actor),
+            "actors": await asyncio.to_thread(a.actors),
+            "retention_days": a.RETENTION_DAYS,
+            "acting_extras": acting}
+
+
+@app.get("/api/away/export")
+async def api_away_export(format: str = "json", _=Depends(require_auth)):
+    if format not in ("json", "csv"):
+        raise HTTPException(400, "format must be json or csv")
+    rows = await asyncio.to_thread(_away_mod().export_rows)
+    name = f"echo-bloom-while-you-were-away-{datetime.now().strftime('%Y%m%d')}.{format}"
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    if format == "json":
+        return Response(json.dumps(rows, indent=2, ensure_ascii=False), media_type="application/json", headers=headers)
+    import csv, io
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=["id", "ts", "actor", "action", "detail"])
+    w.writeheader()
+    for row in rows:
+        w.writerow(row)
+    return Response(buf.getvalue(), media_type="text/csv; charset=utf-8", headers=headers)
+
+
 # ── Model pull (SSE) ───────────────────────────────────────────────────────────
 
 _PULL_HOST_SHAPE = "host must look like http://<address>:<port>"

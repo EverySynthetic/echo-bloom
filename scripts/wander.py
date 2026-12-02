@@ -27,6 +27,12 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
 import config as cfg
+try:
+    import away_log as _away
+except Exception:                      # the log must never be able to stop the AI
+    class _away:
+        @staticmethod
+        def record(*a, **k): return False
 from kin_text import clean_reply, strip_think
 
 # ── Args ───────────────────────────────────────────────────────────────────────
@@ -528,6 +534,7 @@ def try_web_fetch(last_thought, last_thought_id=None):
 
     sources = ", ".join(d.source for d in docs)
     log(f"  reaching beyond the walls: {topic} -> {sources}")
+    _away.record(KIN_NAME, "looked something up on the web", f"{topic} ({sources})")
     for doc in docs:
         save_discovery(SPACE, KIN_NAME, topic, doc, source_thought_id=last_thought_id)
 
@@ -701,6 +708,7 @@ def one_thought():
         content = read_file(chosen)
         if content and len(content.strip()) > 50:
             log(f"  reading {chosen}")
+            _away.record(KIN_NAME, "read a file", chosen)
             thought = think_about_file(chosen, content)
             if not thought:
                 log("  no thought this round — skipping the write")

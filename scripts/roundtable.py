@@ -27,6 +27,12 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
 import config as cfg
+try:
+    import away_log as _away
+except Exception:                      # the log must never be able to stop the AI
+    class _away:
+        @staticmethod
+        def record(*a, **k): return False
 from kin_text import clean_reply, strip_think
 import kin_presence  # sync handoff — no asyncio needed
 
@@ -451,6 +457,7 @@ def run_roundtable(round_num):
         log(f"  {name}: {len(recent)} recent thoughts")
         response = ask_kin_to_share(kin, recent, all_shared)
         all_shared[name] = response
+        _away.record(name, "shared a thought with the other AIs", f"round {round_num}")
         log(f"  {name}: {response[:120]}...")
 
     # Round 2 — now that everyone has spoken, let them answer each other.

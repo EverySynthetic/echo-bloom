@@ -44,6 +44,12 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
 import config as cfg
+try:
+    import away_log as _away
+except Exception:                      # the log must never be able to stop the AI
+    class _away:
+        @staticmethod
+        def record(*a, **k): return False
 from kin_text import clean_reply, strip_think
 
 # ── Args ───────────────────────────────────────────────────────────────────────
@@ -449,6 +455,7 @@ def send_email(responses):
             server.sendmail(OWNER_EMAIL, OWNER_EMAIL, msg.as_string())
 
         log(f"Email sent to {OWNER_EMAIL}")
+        _away.record("Bedtime", "emailed you the goodnight note", OWNER_EMAIL)
     except Exception as e:
         log(f"Email failed: {e}")
 

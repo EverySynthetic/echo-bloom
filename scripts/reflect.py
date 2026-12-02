@@ -31,6 +31,12 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
 import config as cfg
+try:
+    import away_log as _away
+except Exception:                      # the log must never be able to stop the AI
+    class _away:
+        @staticmethod
+        def record(*a, **k): return False
 from kin_text import clean_reply, strip_think
 
 parser = argparse.ArgumentParser(description="Periodic reflection for your Kin")
@@ -246,6 +252,7 @@ def main():
         return 1
 
     if save(text):
+        _away.record("Reflection", "wrote a nightly note to memory", f"{len(text)} characters")
         log(f"reflection written: {text[:120]}...")
         return 0
     return 1
