@@ -9,6 +9,13 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 ---
 
+## 1.3.6.6
+
+**Memory search was backwards.** When you talked with your AI, Echo Bloom searched its saved memories and put the weakest matches first, so the ones that fit best were often left out. This began with the ranked search added on 2026-08-18. The best matches now come first.
+
+- **Nothing was lost.** Every memory is still there; only the order was wrong. Core memories and recent conversation do not use this search and were not affected.
+- **How we checked.** On 188 practice questions from LongMemEval, a public memory test, a right conversation was in the top five results 14% of the time before and 91% after. That measures finding the memory, not how well your AI answers. A new test fails on the old code.
+
 ## 1.3.6.5
 
 **Windows, Mac and Linux: answers on this computer only.** Echo Bloom used to listen to every device on your network (on Windows, that is also why it asked about its Firewall). New installs now listen to this computer alone, so that box no longer appears.
