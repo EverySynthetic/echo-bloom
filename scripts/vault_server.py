@@ -730,7 +730,7 @@ def recall_ranked(
         try:
             rows = conn.execute(
                 f"""SELECT m.*,
-                           (1.0 / (1.0 + ABS(bm25(memories_fts))))
+                           (-bm25(memories_fts))   -- bm25 is negative; more negative = better match
                              * COALESCE(m.salience, 0.5)
                              * (CASE COALESCE(m.source,'unknown') {case_sql}
                                 ELSE 0.5 END) AS score
