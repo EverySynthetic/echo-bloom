@@ -14,7 +14,7 @@ described the wrong thing. None of them crashed anywhere a user could see.
 **Memory search was backwards.** When you talked with your AI, Echo Bloom searched its saved memories and put the weakest matches first, so the ones that fit best were often left out. This began with the ranked search added on 2026-08-18. The best matches now come first.
 
 - **Nothing was lost.** Every memory is still there; only the order was wrong. Core memories and recent conversation do not use this search and were not affected.
-- **How we checked.** On 188 practice questions from LongMemEval, a public memory test, a right conversation was in the top five results 14% of the time before and 91% after. That measures finding the memory, not how well your AI answers. A new test fails on the old code.
+- **How we checked.** On 188 practice questions from LongMemEval, a public memory test, a right conversation was in the top five results 14% of the time before and 91% after. That measures the search alone. Only part of what it finds fits into a chat: with a plain, unsorted memory library, a right conversation reached the AI for 3% of the questions before and 80% after. It does not measure how well your AI answers. A new test fails on the old code.
 
 ## 1.3.6.5
 
