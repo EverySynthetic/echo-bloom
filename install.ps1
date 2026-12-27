@@ -393,6 +393,8 @@ $packages = @(
     'python-multipart',
     'bcrypt',
     'cryptography',
+    # Before faster-whisper: its newest (1.2.1) fails on every recording with PyAV 19.
+    'av>=11,<19',
     'faster-whisper',
     'piper-tts',
     'qdrant-client',
