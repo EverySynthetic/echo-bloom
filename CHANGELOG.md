@@ -9,6 +9,12 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 ---
 
+## 1.3.6.7
+
+**The mic works again on new installs.** Speech-to-text answered "Transcription failed" to every recording on installs that got a newer version of PyAV, a library it depends on. PyAV 19 came out on 2026-09-29, and faster-whisper 1.2.1 can't work with it. The installers now keep PyAV below 19.
+
+- **How we checked.** The same recording, read by Echo Bloom's own mic code: it fails with PyAV 19.0.0 and is written down correctly with 18.1.0.
+
 ## 1.3.6.6
 
 **Memory search was backwards.** When you talked with your AI, Echo Bloom searched its saved memories and put the weakest matches first, so the ones that fit best were often left out. This began with the ranked search added on 2026-08-18. The best matches now come first.
