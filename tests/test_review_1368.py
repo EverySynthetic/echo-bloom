@@ -82,8 +82,8 @@ class SecondStore(unittest.TestCase):
         self.assertEqual((count(self.mine), count(cy)), (0, 0))
 
     def test_a_count_that_moved_in_any_file_leaves_every_file_whole(self):
-        cy = self.data / "kin" / "cy" / "thoughts.db"; make_db(cy, ROWS)
-        plan = self.main._thoughts_plan("all")
+        cy = self.data / "kin" / "cy" / "thoughts.db"; make_db(cy, ROWS); self._kin([{"name": "Ada"}, {"name": "Cy"}])
+        plan = self.main._thoughts_plan("all"); self.assertEqual(plan["count"], 6)
         c = sqlite3.connect(cy); c.execute("INSERT INTO thoughts (mode, timestamp, prompt, thought) VALUES ('wander','t','','new')"); c.commit(); c.close()
         with self.assertRaises(self.main.HTTPException) as e:
             self.main._thoughts_forget("all", plan, True)
@@ -128,8 +128,10 @@ class SecondStore(unittest.TestCase):
         p = mock.patch.object(cluster, "CONFIG_PATH", cfg); p.start(); self.addCleanup(p.stop)
         self._kin([{"name": "Ada", "db": str(self.mine)}, {"name": "Roam", "space": str(space)}])
         r = self.c.get("/api/memory/chats/count?scope=all").json()
-        self.assertEqual(sorted(f["name"] for f in r["files"]), ["Ada", "gone"]); self.assertEqual(r["count"], 6)
-        self.assertEqual(sorted(x["name"] for x in r["left_alone"]), ["Old", "Roam"])
+        self.assertEqual(sorted(f["name"] for f in r["files"]), ["Ada"]); self.assertEqual(r["count"], 3)
+        self.assertEqual(sorted(x["name"] for x in r["left_alone"]), ["Old", "Roam", "gone"])
+        cfg.write_text(json.dumps({"removed_kin": [{"kin": {"name": "Gone"}}]}))            # on the removed list: its own, so cleared
+        self.assertEqual(sorted(f["name"] for f in self.c.get("/api/memory/chats/count?scope=all").json()["files"]), ["Ada", "Gone"])
 
     # ── Sonnet's second round (SONNET_BREAK_c521d6b.md) ──
     def test_names_in_any_alphabet_can_be_forgotten(self):
@@ -138,8 +140,8 @@ class SecondStore(unittest.TestCase):
         make_db(self.data / "kin" / ".hidden" / "thoughts.db", ROWS)
         self._kin([{"name": "Zoë"}, {"name": "O'Brien"}, {"name": "José"}])
         r = self.c.get("/api/memory/chats/count?scope=all").json()
-        self.assertEqual(r["count"], 12); self.assertEqual([x["name"] for x in r["left_alone"]], [".hidden", "Far"][:len(r["left_alone"])])
-        self.assertEqual(self._all(12, True).status_code, 200)
+        self.assertEqual(r["count"], 9); self.assertEqual(sorted(x["name"] for x in r["left_alone"]), [".hidden", "ada"])
+        self.assertEqual(self._all(9, True).status_code, 200)
         self.assertEqual(count(self.data / "kin" / "zoë" / "thoughts.db"), 0); self.assertEqual(count(self.data / "kin" / ".hidden" / "thoughts.db"), 3)
 
     def test_chats_written_under_the_home_default_are_found_when_the_data_folder_is_set(self):
@@ -150,9 +152,17 @@ class SecondStore(unittest.TestCase):
         self.assertIn({"name": "Hal", "rows": 3}, r["files"])
         self.assertEqual(self._all(r["count"], True).status_code, 200); self.assertEqual(count(home), 0)
 
+    def test_a_file_no_listed_ai_owns_is_named_and_never_emptied(self):
+        home = Path.home() / ".local/share/echo_bloom/kin/eli/thoughts.db"; make_db(home, ROWS); self.addCleanup(home.unlink)
+        stray = self.data / "kin" / "stray" / "thoughts.db"; make_db(stray, ROWS)
+        r = self.c.get("/api/memory/chats/count?scope=all").json()
+        self.assertEqual(r["count"], 3); self.assertEqual(sorted(x["name"] for x in r["left_alone"]), ["Far", "eli", "stray"])
+        self.assertEqual(self._all(3, True).status_code, 200)
+        self.assertEqual((count(home), count(stray), count(self.mine)), (3, 3, 0))
+
     def test_erase_says_that_earlier_copies_remain(self):
         self.assertEqual(self._all(3).json()["earlier_copies"], 0)
-        make_db(self.data / "kin" / "bo" / "thoughts.db", ROWS)
+        make_db(self.data / "kin" / "bo" / "thoughts.db", ROWS); self._kin([{"name": "Bo"}])
         self.assertEqual(self.c.get("/api/memory/chats/count?scope=all").json()["earlier_copies"], 1)
         r = self._all(3, True).json(); self.assertEqual(r["earlier_copies"], 1); self.assertIsNone(r["kept_copy"])
 
@@ -163,7 +173,7 @@ class SecondStore(unittest.TestCase):
 
     def test_a_copy_is_never_written_over_an_earlier_one(self):
         a = self._all(3).json()["kept_copy"]
-        make_db(self.data / "kin" / "bo" / "thoughts.db", ROWS)
+        make_db(self.data / "kin" / "bo" / "thoughts.db", ROWS); self._kin([{"name": "Bo"}])
         b = self._all(3).json()["kept_copy"]
         self.assertNotEqual(a, b); self.assertEqual(count(next(Path(a).iterdir())), 3)
 

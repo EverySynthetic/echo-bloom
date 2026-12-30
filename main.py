@@ -2920,6 +2920,9 @@ def _thoughts_files() -> list:
             found.append((name, Path(os.path.expandvars(os.path.expanduser(str(k["space"])))) / "thoughts.db"))
         for kin_dir in _kin_dirs():
             found.append((name, kin_dir / name.lower() / "thoughts.db"))
+    known = len(found)
+    # Folders nobody on the list owns are looked at only so they can be NAMED. They are never emptied: a file
+    # this app's settings do not claim may be someone else's (2026-12-30, Sonnet: a home "eli" not in the config).
     for kin_dir in _kin_dirs():
         try:
             if not kin_dir.is_symlink():
@@ -2928,7 +2931,7 @@ def _thoughts_files() -> list:
         except OSError:
             pass
     out, at = [], {}
-    for name, p in found:
+    for n, (name, p) in enumerate(found):
         try:
             if not p.is_file():
                 continue
@@ -2936,7 +2939,7 @@ def _thoughts_files() -> list:
         except OSError:
             continue
         key = (st.st_dev, st.st_ino)                      # one file, however its path is spelled
-        why = _ours(p)
+        why = _ours(p) or ("" if n < known else "it belongs to no AI on your list")
         row = {"name": name, "path": str(p), "ours": not why, "why": why}
         if key not in at:
             at[key] = len(out); out.append(row)
@@ -3002,8 +3005,9 @@ def _thoughts_forget(scope: str, plan: dict, erase: bool) -> dict:
 
     All or nothing: every file is locked and its count compared with the plan before the first row goes.
     """
+    still = {x["path"] for x in _thoughts_files() if x["ours"]}
     for f in plan["files"]:
-        if _ours(Path(f["path"])):                        # looked at again, right before it matters
+        if f["path"] not in still or _ours(Path(f["path"])):   # looked at again, right before it matters
             raise HTTPException(409, "A file changed place while this was running. Nothing was forgotten; check and try again.")
     keep_dir = None
     if not erase and plan["files"]:
