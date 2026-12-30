@@ -217,6 +217,7 @@ async function loadFeed() {
       await showVaultOffline(d.vault_url);
       return;
     }
+    if (d.error === 'vault_refused') { await showVaultOffline(d.vault_url); return; }
     total = d.total;
     renderEntries(d.entries, false);
     updatePagination();
@@ -267,6 +268,23 @@ async function showVaultOffline(url) {
   } catch(e) {}
 
   const shownUrl = escHtml(url || st.url || 'localhost:8765');
+  if (st.refused) {
+    // The memory is running and would not answer: this is not "offline" and not "empty".
+    document.getElementById('vault-subtitle').textContent = 'memory locked';
+    document.getElementById('vault-entries').innerHTML = `
+      <div class="vault-offline-banner">
+        <div class="vault-offline-icon">\u25ce</div>
+        <div class="vault-offline-title">THE MEMORY WOULD NOT ANSWER</div>
+        <div class="vault-offline-note">
+          Your memories are still there. The memory server at <code>${shownUrl}</code> did not accept the key from
+          ${escHtml(st.refused.who || 'one of the app\'s programs')}, so nothing was read, saved or deleted.
+          This usually means part of the app is still running an older version: close Echo Bloom completely and
+          open it again. If the memory lives on another computer, this one needs a copy of that computer's
+          <code>store.key</code> file.
+        </div>
+      </div>`;
+    return;
+  }
   const canStart = st.can_start === true;
   const remote   = st.local === false;
 

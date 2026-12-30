@@ -40,7 +40,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 try:
-    from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+    from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
     from fastapi.middleware.cors import CORSMiddleware
     from pydantic import BaseModel
     import requests
@@ -65,6 +65,16 @@ args = parser.parse_args()
 
 DB_PATH = Path(args.db)
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+# The key. 127.0.0.1 is shared by every account on the computer, and this server had no login: a second account
+# could read and delete every memory with one request while the memory FILE was closed to it (proven 2026-12-30).
+# Every request must now carry the key from a file only this account can open. See store_key.py.
+import store_key  # noqa: E402
+try:
+    STORE_KEY = store_key.make_key(DB_PATH.parent)
+except store_key.StoreRefused as _exc:
+    print(f"The memory server will not start: {_exc}")
+    sys.exit(1)
 
 # Same defaults kin_memory.py uses. No installer has ever shipped a Qdrant
 # server, so that vector path is dead on every stock install — this gives
@@ -380,6 +390,12 @@ async def _guard(request, call_next):
     # DNS-rebinding attempt (a web page pointing its own domain at 127.0.0.1).
     if _LOOPBACK_BIND and _request_host(request) not in _LOCAL_HOSTS:
         return JSONResponse({"detail": "host not allowed"}, status_code=403)
+    # The address that will RUN (never request.url, which is built from the Host header). "/" stays open, and says
+    # only that something is here: the old answer gave the number of memories and where the file is.
+    path = request.scope.get("path") or ""
+    if request.method != "OPTIONS" and path != "/" and not store_key.matches(request.headers.get(store_key.HEADER), STORE_KEY):
+        return JSONResponse({"detail": "this memory server needs its key (store.key); the program that asked did not send it"},
+                            status_code=401)
     return await call_next(request)
 
 
@@ -407,7 +423,9 @@ def row_to_dict(row):
 # ── Routes ─────────────────────────────────────────────────────────────────────
 
 @app.get("/")
-def health():
+def health(request: Request):
+    if not store_key.matches(request.headers.get(store_key.HEADER), STORE_KEY):
+        return {"status": "ok", "locked": True}
     with db() as conn:
         count = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
     return {"status": "ok", "memories": count, "db": str(DB_PATH)}

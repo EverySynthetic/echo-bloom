@@ -33,6 +33,7 @@ import time
 from collections import Counter
 
 import requests
+import store_key  # the key to the memory server: every call to it goes through this
 
 import config as _cfg  # existing echo_bloom helpers
 
@@ -68,7 +69,7 @@ def _vault_url():
 def _fetch(name):
     rows, offset = [], 0
     while True:
-        r = requests.get(f"{_vault_url()}/recall",
+        r = store_key.get(f"{_vault_url()}/recall",
                          params={"author": name, "limit": 500, "offset": offset},
                          timeout=90)
         r.raise_for_status()
@@ -143,7 +144,7 @@ def _solitary(rows):
 
 def _vault_anchors(name):
     try:
-        r = requests.get(f"{_vault_url()}/recall-tiered",
+        r = store_key.get(f"{_vault_url()}/recall-tiered",
                          params={"author": name, "tier": "anchor", "limit": 20},
                          timeout=30)
         if r.status_code == 200:
@@ -154,7 +155,7 @@ def _vault_anchors(name):
         pass
     # Older vaults have no /recall-tiered; fall back to /recall + filter.
     try:
-        r = requests.get(f"{_vault_url()}/recall",
+        r = store_key.get(f"{_vault_url()}/recall",
                          params={"author": name, "limit": 500}, timeout=30)
         r.raise_for_status()
         return [{"ts": (m.get("timestamp") or "")[:10],

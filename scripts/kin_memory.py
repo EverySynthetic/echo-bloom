@@ -20,6 +20,7 @@ import json
 import logging
 import sqlite3
 import requests
+import store_key  # the key to the memory server: every call to it goes through this
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -104,7 +105,7 @@ def get_core_memories(kin_name):
 def get_latest_reflection():
     """Most recent reflection entry from the vault. Returns string or None."""
     try:
-        r = requests.get(
+        r = store_key.get(
             f"{_vault_url()}/recall",
             params={"layer": "reflection", "limit": 1},
             timeout=8,
@@ -339,7 +340,7 @@ def _vault_text_search(kin_name, query_text, limit, shared_room=False):
     started by the app) on every machine.
     """
     try:
-        r = requests.get(
+        r = store_key.get(
             f"{_vault_url()}/search",
             params={"query": query_text, "author": kin_name,
                     "limit": limit * 3 if shared_room else limit},
@@ -360,7 +361,7 @@ def _vault_semantic_search(kin_name, query_text, limit, shared_room=False):
     install actually uses; Qdrant above is only for machines where someone
     set one up by hand (the author's own cluster)."""
     try:
-        r = requests.get(
+        r = store_key.get(
             f"{_vault_url()}/search-semantic",
             params={"query": query_text, "author": kin_name,
                     "limit": limit * 3 if shared_room else limit},
@@ -499,7 +500,7 @@ def _ranked_recall(kin_name, query_text, limit=20, include_wander=True):
     Returns [] if the endpoint isn't there (older vault), so callers fall back.
     """
     try:
-        r = requests.get(
+        r = store_key.get(
             f"{_vault_url()}/recall-ranked",
             params={"query": query_text, "author": kin_name,
                     "limit": limit, "include_wander": include_wander},
@@ -516,7 +517,7 @@ def _ranked_recall(kin_name, query_text, limit=20, include_wander=True):
 
 def _tiered_recall(kin_name, tier="anchor", limit=6):
     try:
-        r = requests.get(
+        r = store_key.get(
             f"{_vault_url()}/recall-tiered",
             params={"author": kin_name, "tier": tier, "limit": limit},
             timeout=8,

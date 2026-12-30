@@ -29,6 +29,7 @@ from datetime import datetime
 from pathlib import Path
 
 import requests
+import store_key  # the key to the memory server: every call to it goes through this
 
 sys.path.insert(0, str(Path(__file__).parent))
 import config as cfg
@@ -183,7 +184,7 @@ def existing_ids():
 
 def vault_entries():
     try:
-        r = requests.get(f"{vault_url()}/recall/all",
+        r = store_key.get(f"{vault_url()}/recall/all",
                          params={"limit": 100000}, timeout=30)
         r.raise_for_status()
         data = r.json()
