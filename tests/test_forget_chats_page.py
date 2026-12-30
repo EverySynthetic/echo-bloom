@@ -99,7 +99,7 @@ class Page(unittest.TestCase):
         import store_key
         for keyless, says, never in ((True, "another account on this computer is trying", "could not reach the memory"), (False, '"wander" could not reach the memory', "another account")):
             st = {"online": True, "refused": {"who": store_key.KEYLESS if keyless else "wander", "when": "2026-01-02 03:04:05", "keyless": keyless}}
-            self.ctx.route("**/api/vault/status", lambda r, st=st: r.fulfill(status=200, body=json.dumps(st), headers={"content-type": "application/json"}))
+            self.ctx.route("**/api/vault/status", lambda r, _q, st=st: r.fulfill(status=200, body=json.dumps(st), headers={"content-type": "application/json"}))
             mem = self.open("/memory"); mem.wait_for_function("document.getElementById('store-note').textContent.length > 0")
             t = mem.inner_text("#store-note"); self.assertIn(says, t); self.assertNotIn(never, t); self.assertIn("2026-01-02", t)
 
