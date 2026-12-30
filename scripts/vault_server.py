@@ -54,7 +54,7 @@ except ImportError:
 
 parser = argparse.ArgumentParser(description="Echo Bloom vault server")
 parser.add_argument("--port", type=int, default=8765)
-# The vault has no login. It listened on every network interface by default, so
+# The vault had no login. It listened on every network interface by default, so
 # anyone on the same Wi-Fi could read and delete every memory with one request
 # (found in the 2026-10-15 clean-box walk). The default is this machine only.
 # To share a vault on a network you trust, pass --host 0.0.0.0 on purpose.
@@ -68,8 +68,10 @@ DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 # The key. 127.0.0.1 is shared by every account on the computer, and this server had no login: a second account
 # could read and delete every memory with one request while the memory FILE was closed to it (proven 2026-12-30).
-# Every request must now carry the key from a file only this account can open. See store_key.py.
+# Every request must now prove it has the key, from a file only this account can open. See store_key.py.
+import secrets  # noqa: E402
 import store_key  # noqa: E402
+STORE_START = secrets.token_hex(16)            # new at every start, so nothing collected earlier works again
 try:
     STORE_KEY = store_key.make_key(DB_PATH.parent)
 except store_key.StoreRefused as _exc:
@@ -393,7 +395,7 @@ async def _guard(request, call_next):
     # The address that will RUN (never request.url, which is built from the Host header). "/" stays open, and says
     # only that something is here: the old answer gave the number of memories and where the file is.
     path = request.scope.get("path") or ""
-    if request.method != "OPTIONS" and path != "/" and not store_key.matches(request.headers.get(store_key.HEADER), STORE_KEY):
+    if request.method != "OPTIONS" and path != "/" and not store_key.matches(request.headers.get(store_key.HEADER), STORE_KEY, STORE_START):
         return JSONResponse({"detail": "this memory server needs its key (store.key); the program that asked did not send it"},
                             status_code=401)
     return await call_next(request)
@@ -423,9 +425,9 @@ def row_to_dict(row):
 # ── Routes ─────────────────────────────────────────────────────────────────────
 
 @app.get("/")
-def health(request: Request):
-    if not store_key.matches(request.headers.get(store_key.HEADER), STORE_KEY):
-        return {"status": "ok", "locked": True}
+def health(request: Request, word: str = Query("", max_length=64)):
+    if not store_key.matches(request.headers.get(store_key.HEADER), STORE_KEY, STORE_START):
+        return {"status": "ok", "locked": True, "start": STORE_START, "proof": store_key.server_proof(STORE_KEY, STORE_START, word)}
     with db() as conn:
         count = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
     return {"status": "ok", "memories": count, "db": str(DB_PATH)}
@@ -801,7 +803,7 @@ if __name__ == "__main__":
     print(f"Echo Bloom Vault — {DB_PATH}")
     print(f"Listening on http://{args.host}:{args.port}")
     if not _LOOPBACK_BIND:
-        print("WARNING: the vault has no login and is listening beyond this machine. "
-              "Anyone who can reach this port can read and delete every memory. "
+        print("WARNING: the vault is listening beyond this machine. Programs elsewhere need a copy of this computer's "
+              f"key ({DB_PATH.parent / store_key.NAME}), but the memories cross the network unencrypted. "
               "Use only on a network you trust, or drop --host.")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")

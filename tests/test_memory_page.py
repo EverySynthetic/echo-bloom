@@ -19,10 +19,14 @@ def _free_port():
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
+sys.path.insert(0, str(ROOT / "scripts"))
+import store_key  # noqa: E402
+
+
 def call(port, method, path, body=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", **store_key.headers(f"http://127.0.0.1:{port}", "the test")})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read() or b"null")
@@ -37,6 +41,7 @@ class VaultCase(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="eb_mem_")
         cls.db = Path(cls.tmp) / "v.db"
         cls.port = _free_port()
+        cls.key = mock.patch.dict(os.environ, {"ECHO_STORE_KEY_FILE": str(Path(cls.tmp) / "store.key")}); cls.key.start()
         env = dict(os.environ, ECHO_BLOOM_EMBED_URL="http://127.0.0.1:9/api/embeddings")      # never reach a real Ollama: the tests count vectors
         cls.proc = subprocess.Popen([sys.executable, "-u", str(VAULT), "--port", str(cls.port), "--db", str(cls.db)],
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
@@ -50,7 +55,7 @@ class VaultCase(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.proc.kill(); cls.proc.wait()
+        cls.proc.kill(); cls.proc.wait(); cls.key.stop()
 
     def reseed(self):
         con = sqlite3.connect(self.db)
@@ -128,6 +133,7 @@ class LateEmbedding(unittest.TestCase):
         srv = HTTPServer(("127.0.0.1", 0), Slow); threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
         tmp = tempfile.mkdtemp(prefix="eb_late_"); db = Path(tmp) / "v.db"; port = _free_port()
+        k = mock.patch.dict(os.environ, {"ECHO_STORE_KEY_FILE": str(Path(tmp) / "store.key")}); k.start(); self.addCleanup(k.stop)
         env = dict(os.environ, ECHO_BLOOM_EMBED_URL=f"http://127.0.0.1:{srv.server_address[1]}/api/embeddings")
         proc = subprocess.Popen([sys.executable, "-u", str(VAULT), "--port", str(port), "--db", str(db)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         self.addCleanup(lambda: (proc.kill(), proc.wait()))

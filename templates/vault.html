@@ -44,6 +44,7 @@
     <button class="vault-search-btn vault-clear-btn" id="forget-all-btn" disabled onclick="forgetAll()">Forget everything</button>
     <button class="vault-search-btn vault-clear-btn" id="forget-chats-btn" onclick="chatsAsk()">Forget saved chats…</button>
     <span class="onboard-status" id="manage-status" role="status"></span>
+    <span class="onboard-status" id="store-note" role="status"></span>
   </div>
 
   <!-- Saved chats are kept in a second place; this says what is there before anything goes -->
@@ -251,6 +252,13 @@ function showVaultLicenceGate(err) {
       </div>
     </div>`;
 }
+
+// Another part of the app (idle thoughts, the nightly note) may be running an older version and be refused by the memory.
+fetch('/api/vault/status').then(r => r.ok ? r.json() : {}).then(st => {
+  if (st.online && st.refused && st.refused.who !== 'the app')
+    document.getElementById('store-note').textContent =
+      `"${st.refused.who}" could not reach the memory (${st.refused.when}), so what it meant to save there is not in it. Close Echo Bloom completely and open it again.`;
+}).catch(() => {});
 
 async function showVaultOffline(url) {
   document.getElementById('vault-subtitle').textContent = 'vault offline';

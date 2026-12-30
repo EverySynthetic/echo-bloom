@@ -322,7 +322,8 @@ class TestSharedRoomMemory(TestDayStore):
         # real one, its I/O stubbed and its config the temp one.
         fresh = load_by_path(SCRIPTS / "kin_memory.py", "kin_memory_fallback_under_test")
         fresh._CONFIG_PATH = self.km._CONFIG_PATH
-        fresh.requests = types.SimpleNamespace(post=post, get=lambda *a, **k: R())
+        fresh.requests = types.SimpleNamespace(post=post)
+        fresh.store_key = types.SimpleNamespace(get=lambda *a, **k: R())
         self.km.get_vault_memories = fresh.get_vault_memories
         ctx = self.shared(wander_limit=5)
         for m in (*PRIVATE_VAULT_MARKERS, "(you, at bedtime)"):

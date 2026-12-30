@@ -99,7 +99,8 @@ def thoughts_db(kin_dict):
 
 
 def vault_url():
-    return load().get("vault_url") or "http://localhost:8765"
+    from store_key import exact
+    return exact(load().get("vault_url") or "http://127.0.0.1:8765")
 
 
 def qdrant_url():

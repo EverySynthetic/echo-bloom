@@ -51,7 +51,7 @@ class DerivedStatusIsAuthoritative(KinPresenceBase):
         self.assertEqual(kp.get_presence("Eli")["status"], "offline")
 
     def test_a_returned_thought_reads_as_present(self):
-        with mock.patch.object(kp.requests, "post",
+        with mock.patch.object(kp.store_key, "post",
                                return_value=mock.Mock(ok=True, status_code=200)):
             kp.record_thought_return("Eli", "a thought", mode="wander")
         self.assertEqual(kp.get_presence("Eli")["status"], "present")
@@ -68,7 +68,7 @@ class KinVsAgent(KinPresenceBase):
 class VaultHandoff(KinPresenceBase):
 
     def test_a_wander_thought_writes_the_wander_layer(self):
-        with mock.patch.object(kp.requests, "post",
+        with mock.patch.object(kp.store_key, "post",
                                return_value=mock.Mock(ok=True, status_code=200)) as post:
             ok = kp.record_thought_return("Eli", "dusk on the shop", mode="wander")
         self.assertTrue(ok)
@@ -77,14 +77,14 @@ class VaultHandoff(KinPresenceBase):
         self.assertEqual(payload["layer"], "wander")
 
     def test_a_reflection_mode_writes_the_reflection_layer(self):
-        with mock.patch.object(kp.requests, "post",
+        with mock.patch.object(kp.store_key, "post",
                                return_value=mock.Mock(ok=True, status_code=200)) as post:
             kp.record_thought_return("Eli", "looking back", mode="reflection")
         payload = post.call_args.kwargs["json"]
         self.assertEqual(payload["layer"], "reflection")
 
     def test_a_vault_failure_is_reported_not_raised(self):
-        with mock.patch.object(kp.requests, "post", side_effect=Exception("down")):
+        with mock.patch.object(kp.store_key, "post", side_effect=Exception("down")):
             self.assertFalse(kp.record_thought_return("Eli", "x", mode="wander"))
 
 

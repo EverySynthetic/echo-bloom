@@ -41,8 +41,13 @@ def _get(host, port, path="/", headers=None, connect_to=None):
     return r.status, dict(r.getheaders()), r.read()
 
 
+sys.path.insert(0, str(VAULT.parent))
+import store_key  # noqa: E402
+
+
 @pytest.fixture
-def start(tmp_path):
+def start(tmp_path, monkeypatch):
+    monkeypatch.setenv("ECHO_STORE_KEY_FILE", str(tmp_path / "store.key"))
     procs = []
 
     def _start(*extra):
@@ -90,7 +95,7 @@ def test_web_page_from_elsewhere_is_refused(start):
 def test_local_dashboard_origin_still_works(start):
     _, port = start()
     status, headers, _ = _get("127.0.0.1", port, "/recall/all",
-                              {"Origin": "http://localhost:8090"})
+                              {"Origin": "http://localhost:8090", **store_key.headers(f"http://127.0.0.1:{port}")})
     assert status == 200
     assert {k.lower(): v for k, v in headers.items()}["access-control-allow-origin"] \
         == "http://localhost:8090"
@@ -103,13 +108,14 @@ def test_dns_rebinding_host_is_refused(start):
     assert status == 403
 
 
-def test_programs_with_no_origin_are_unaffected(start):
+def test_programs_with_no_origin_and_the_key_are_unaffected(start):
     _, port = start()
+    key = store_key.headers(f"http://127.0.0.1:{port}")
     c = http.client.HTTPConnection("localhost", port, timeout=5)
     c.request("POST", "/remember", json.dumps({"content": "hi", "author": "t"}),
-              {"Content-Type": "application/json"})
+              {"Content-Type": "application/json", **key})
     assert c.getresponse().status == 200
-    status, _, body = _get("127.0.0.1", port, "/recall/all")
+    status, _, body = _get("127.0.0.1", port, "/recall/all", key)
     assert status == 200 and b'"hi"' in body
 
 
@@ -122,4 +128,4 @@ def test_sharing_on_a_lan_is_opt_in_and_warns(start):
     assert status == 200
     p.terminate()
     out = p.stdout.read()
-    assert "no login" in out
+    assert "unencrypted" in out and "store.key" in out
