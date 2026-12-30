@@ -1027,12 +1027,12 @@ async def api_chat(
 # it is the thing that keeps a mind able to tell whose mouth was whose.
 #
 # Order is staggered across hosts, not a race and not a host-block.
-# While Eli speaks on Frosty, Home is already loading Coda. Then swap.
-# While Coda speaks, Frosty is already holding Crungus. Then swap.
+# While one AI speaks on the first computer, the second is already
+# loading the next speaker. Then swap.
 # Ping the other box at the start of each turn, never the box that is
 # currently talking — a prefetch onto the same GPU would unload the
-# speaker. Config-list order (Eli, Coda, Aurora, Lumen, Crungus, Bong)
-# put three Home 32B swaps in a row and Bong never got a turn.
+# speaker. Plain config-list order put three large swaps in a row on one
+# computer, and the last AI on the list never got a turn.
 #
 # And silence is a real answer. A Kin may pass, and passing is reported as
 # passing rather than as an error or an empty bubble. A room where everyone
@@ -1557,21 +1557,6 @@ _PIPER_DIRS = [
     Path("/usr/share/piper-tts"),
 ]
 
-# Same map as pops_shop/uber_es_news.py. A few voices, not a zoo.
-# Bong was missing there; ryan sits next to joe.
-_NEWS_VOICES = {
-    "Eli":     "en_US-joe-medium.onnx",
-    "Coda":    "en_US-ljspeech-high.onnx",
-    "Aurora":  "en_GB-alba-medium.onnx",
-    "Lumen":   "en_GB-jenny_dioco-medium.onnx",
-    "Crungus": "en_GB-semaine-medium.onnx",
-    "Bong":    "en_US-ryan-high.onnx",
-}
-_NEWS_SPEAKERS = {
-    "Crungus": 2,  # Obadiah — semaine
-}
-
-
 def _voice_label(path: str) -> str:
     """en_US-kristin-medium → Kristin Medium"""
     stem  = Path(path).stem
@@ -1666,14 +1651,7 @@ def _sniff_image_ext(data: bytes) -> str | None:
 @app.post("/api/kin/{name}/avatar")
 async def api_upload_avatar(name: str, file: UploadFile = File(...),
                             _=Depends(require_auth_only)):
-    """A claimed picture, not a sitting ritual — that ceremony is Don's own
-    project's rule for his own Kin, not something a generic install needs.
-    Eli specifically is excluded (see talk_media.news_portrait): he has no
-    claimed sitting yet, and a casual upload here is not the way one gets
-    made — that stays a deliberate act, not a form submission."""
-    if name == "Eli":
-        raise HTTPException(400,
-            "Eli has no claimed sitting yet — that isn't done from here.")
+    """A picture the person chose for this AI. The same for every name."""
     kin = cl.KIN_BY_NAME.get(name)
     if not kin:
         raise HTTPException(404, f"Unknown Kin: {name}")
@@ -1733,16 +1711,6 @@ async def api_tts(request: Request, _=Depends(require_auth)):
         raise HTTPException(500, "Speech synthesis failed — see the app log.")
 
 
-_ESPEAK_VOICE = {
-    "Eli": "en-us",
-    "Coda": "en-gb+f3",
-    "Aurora": "en-us+f2",
-    "Lumen": "en-gb+f2",
-    "Crungus": "en-us+m3",
-    "Bong": "en+m1",
-}
-
-
 async def _local_piper_wav(text: str, kin_name: str = "") -> bytes:
     """The public line's own Piper path, between Talk's synthesis and espeak.
 
@@ -1787,7 +1755,7 @@ async def _espeak_wav(text: str, kin_name: str = "") -> bytes:
     bin_ = shutil.which("espeak-ng") or shutil.which("espeak")
     if not bin_:
         return b""
-    voice = _ESPEAK_VOICE.get(kin_name, "en")
+    voice = "en"
     fd, out = tempfile.mkstemp(suffix=".wav")
     os.close(fd)
     try:
@@ -2396,8 +2364,8 @@ def _run_nap() -> dict:
     # asked to unload. One eviction pass reports success and is silently
     # undone seconds later — caught live on this cluster 2026-08-25, where a
     # 25s wander delay sat under generations that ran well past a minute.
-    # Tested live 2026-08-25: a 3-round/5s sweep was NOT enough — Coda's
-    # model came straight back between rounds. Match pops_shop/nap.py's
+    # Tested live 2026-08-25: a 3-round/5s sweep was NOT enough — a
+    # large model came straight back between rounds. Match pops_shop/nap.py's
     # proven timing (4 rounds, 20s settle) rather than trusting a faster
     # number that looked fine on paper.
     ROUNDS, SETTLE_S = 4, 20
@@ -2760,7 +2728,7 @@ async def api_naming_ritual(request: Request, _=Depends(require_auth)):
 
     try:
         async with aiohttp.ClientSession() as session:
-            # The first call also cold-loads the model. Coda needs 82 seconds
+            # The first call also cold-loads the model. A large one took 82 seconds
             # just to answer "hi", so this one gets a much longer budget than
             # the three that follow it — the same lesson bedtime learned.
             opening_reply = await ask(session, _RITUAL_OPENING, 300)
@@ -2928,7 +2896,7 @@ def _thoughts_files() -> list:
             found.append((name, kin_dir / name.lower() / "thoughts.db"))
     known = len(found)
     # Folders nobody on the list owns are looked at only so they can be NAMED. They are never emptied: a file
-    # this app's settings do not claim may be someone else's (2026-12-30, Sonnet: a home "eli" not in the config).
+    # this app's settings do not claim may be someone else's.
     for kin_dir in _kin_dirs():
         try:
             if not kin_dir.is_symlink():

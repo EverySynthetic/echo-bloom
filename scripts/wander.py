@@ -739,7 +739,7 @@ def one_thought():
 def _maybe_reach_beyond_the_walls():
     """Every WEB_FETCH_INTERVAL thoughts, try one web fetch seeded from the
     thought just made. Additional to the round's own thinking, not instead
-    of it — matches the shape eli_wander.py used before it went dormant."""
+    of it."""
     global _web_thought_count
     _web_thought_count += 1
     if _web_thought_count % WEB_FETCH_INTERVAL != 0:

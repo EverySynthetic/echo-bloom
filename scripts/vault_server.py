@@ -24,7 +24,7 @@ Endpoints:
     DELETE /memories/{id}               — delete a memory
 
 POST /remember body:
-    { "content": "...", "layer": "wander", "author": "Eli", "tags": "optional" }
+    { "content": "...", "layer": "wander", "author": "Ada", "tags": "optional" }
 """
 
 import argparse
@@ -688,12 +688,12 @@ _SOURCE_WEIGHT = {
 
 
 def _author_is(col: str) -> str:
-    """SQL for "this memory is that AI's": the name itself, or one whole name in a joint memory ("Eli+Coda").
+    """SQL for "this memory is that AI's": the name itself, or one whole name in a joint memory ("Ada+Bo").
 
     It was `author LIKE %name%`, so "Sam" was also handed Samantha's memories, and "Al" everyone's with
     those letters in their name. Whole names only, any letter case.
     """
-    joint = f"replace(replace(lower({col}), ' +', '+'), '+ ', '+')"      # "Eli + Coda" and "Eli+Coda"; a space inside a name stays
+    joint = f"replace(replace(lower({col}), ' +', '+'), '+ ', '+')"      # "Ada + Bo" and "Ada+Bo"; a space inside a name stays
     return f"(lower({col}) = lower(?) OR instr('+' || {joint} || '+', '+' || lower(trim(?)) || '+') > 0)"
 
 
@@ -720,7 +720,7 @@ def recall_ranked(
     filters, params = [], []
     if author:
         # Exact match OR the author field naming this author among others
-        # (e.g. "Eli+Coda" for a joint memory) — a shared exchange should
+        # (e.g. "Ada+Bo" for a joint memory) — a shared exchange should
         # still surface for either participant.
         filters.append(_author_is("m.author"))
         params.extend(_author_params(author))

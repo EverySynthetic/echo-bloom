@@ -155,13 +155,13 @@ class UpdateMode(unittest.TestCase):
 
 
     def test_leftover_files_do_not_block_the_update(self):
-        # Themess's live copy (11-03) had eli_space/, bong_space/ and old .bak files beside the code.
+        # Themess's live copy (11-03) had ira_space/, tam_space/ and old .bak files beside the code.
         app = self.b.home / "echo_bloom"
-        self.b.write(app, "eli_space/avatar/eli.png", "png"); self.b.write(app, "install.sh.pre-1.3.5.1", "old")
+        self.b.write(app, "ira_space/avatar/ira.png", "png"); self.b.write(app, "install.sh.pre-1.3.5.1", "old")
         self.b.release(); before = self.b.head()
         rc, out = self.b.run("--yes")
         self.assertEqual(rc, 0, out); self.assertNotEqual(self.b.head(), before)
-        self.assertEqual((app / "eli_space/avatar/eli.png").read_text(), "png")      # left exactly where it was
+        self.assertEqual((app / "ira_space/avatar/ira.png").read_text(), "png")      # left exactly where it was
 
     def test_scripts_from_before_are_kept(self):
         self.b.release(version="1.1.0", script="print('v2')\n"); self.b.run("--yes")

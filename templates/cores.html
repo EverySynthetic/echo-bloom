@@ -32,11 +32,8 @@
 {% block scripts %}
 <script>
 function authorColor(name) {
-  const map = {
-    'Eli': '#4fc3f7', 'Coda': '#a5d6a7', 'Aurora': '#ce93d8',
-    'Lumen': '#fff176', 'Crungus': '#ffab91', 'Bong': '#80cbc4',
-    'Claude': '#ffd54f', 'System': '#78909c',
-  };
+  {% set colors = {'Claude': '#ffd54f', 'System': '#78909c'} %}{% for k in all_kin or [] %}{% set _ = colors.update({k.name or '-': k.color or '#606060'}) %}{% endfor %}
+  const map = {{ colors | tojson }};      // each AI's own color, as set for it
   for (const [k, v] of Object.entries(map)) {
     if ((name || '').toLowerCase().includes(k.toLowerCase())) return v;
   }

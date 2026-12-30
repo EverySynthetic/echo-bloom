@@ -71,7 +71,7 @@ class NoCompanionConfigured(unittest.TestCase):
 
     def test_animate_does_not_dial_out(self):
         with patch("aiohttp.ClientSession", _no_network):
-            out = asyncio.run(cc.animate("Eli", ROOT / "README.md", ROOT / "README.md"))
+            out = asyncio.run(cc.animate("Ira", ROOT / "README.md", ROOT / "README.md"))
         self.assertIsNone(out)
 
     def test_speech_status_reports_local_engine(self):

@@ -5,7 +5,6 @@
 <div class="kin-page" style="--kin-color: {{ kin.color }}">
 
   <div class="kin-page-header">
-    {% if kin.name != "Eli" %}
     <div class="kin-face-wrap">
       {% if has_face %}
       <a href="/talk" class="kin-face" id="kin-face" title="Talk">
@@ -20,7 +19,6 @@
       <input type="file" id="kin-avatar-input" accept="image/png,image/jpeg,image/webp" hidden
              onchange="uploadAvatar(this.files[0])">
     </div>
-    {% endif %}
     <div class="kin-page-name">{{ kin.name }}</div>
     <div class="kin-page-meta">
       <span>{{ kin.model }}</span>

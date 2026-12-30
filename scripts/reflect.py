@@ -159,7 +159,7 @@ def write_reflection(model, beats):
     try:
         r = requests.post(
             "http://localhost:11434/api/generate",
-            # think=False is load-bearing, not tidiness. gemmaeli and the other
+            # think=False is load-bearing, not tidiness. the
             # gemma4/qwen3 builds are reasoning models: their thinking tokens
             # consume num_predict before a single visible token is emitted, so
             # the call returns done_reason="length" with response="" and no

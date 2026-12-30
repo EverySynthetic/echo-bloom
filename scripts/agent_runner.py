@@ -222,8 +222,8 @@ def choose_model(installed: list[dict], requested: str | None):
     """
     names = [m.get("name", "") for m in installed]
     personas = {model_base(p) for p in _persona_models()}
-    # Leftover tags that still wear a Kin's name (aurora:latest next to
-    # cogitoraurora:latest) are not general agent models.
+    # Leftover tags that still wear a Kin's name (ada:latest next to
+    # my-ada:latest) are not general agent models.
     try:
         personas.update({
             (k.get("name") or "").strip().lower()
@@ -249,8 +249,8 @@ def choose_model(installed: list[dict], requested: str | None):
 
     usable = [
         m for m in installed
-        # Ollama reports `cogitocoda:latest`; kin_config.json usually says
-        # `cogitocoda`. Compared raw, a persona model was not recognised as one.
+        # Ollama reports `my-ada:latest`; kin_config.json usually says
+        # `my-ada`. Compared raw, a persona model was not recognised as one.
         if model_base(m.get("name", "")) not in personas
         and "embed" not in m.get("name", "").lower()
         and (m.get("details") or {}).get("family") != "nomic-bert"

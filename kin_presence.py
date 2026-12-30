@@ -222,7 +222,7 @@ def dismiss(name: str) -> bool:
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "--test":
-        kin = "Eli"
+        kin = "Ada"
         log("=== kin_presence test ===")
         heartbeat(kin, "thinking")
         # record_thought_return is a plain sync function now — no asyncio.run,

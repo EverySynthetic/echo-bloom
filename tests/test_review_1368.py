@@ -152,20 +152,20 @@ class SecondStore(unittest.TestCase):
         self.assertEqual(self._all(r["count"], True).status_code, 200); self.assertEqual(count(home), 0)
 
     def test_a_file_no_listed_ai_owns_is_named_and_never_emptied(self):
-        home = Path.home() / ".local/share/echo_bloom/kin/eli/thoughts.db"; make_db(home, ROWS); self.addCleanup(home.unlink)
+        home = Path.home() / ".local/share/echo_bloom/kin/ira/thoughts.db"; make_db(home, ROWS); self.addCleanup(home.unlink)
         stray = self.data / "kin" / "stray" / "thoughts.db"; make_db(stray, ROWS)
         r = self.c.get("/api/memory/chats/count?scope=all").json()
-        self.assertEqual(r["count"], 3); self.assertEqual(sorted(x["name"] for x in r["left_alone"]), ["Far", "eli", "stray"])
+        self.assertEqual(r["count"], 3); self.assertEqual(sorted(x["name"] for x in r["left_alone"]), ["Far", "ira", "stray"])
         self.assertEqual(self._all(3, True).status_code, 200)
         self.assertEqual((count(home), count(stray), count(self.mine)), (3, 3, 0))
 
     def test_a_listed_ai_cannot_claim_another_names_folder(self):
-        eli = self.data / "kin" / "eli" / "thoughts.db"; make_db(eli, ROWS)
-        self._kin([{"name": "Ada", "db": str(eli)}, {"name": "Bo", "space": str(eli.parent)}])
+        ira = self.data / "kin" / "ira" / "thoughts.db"; make_db(ira, ROWS)
+        self._kin([{"name": "Ada", "db": str(ira)}, {"name": "Bo", "space": str(ira.parent)}])
         r = self.c.get("/api/memory/chats/count?scope=all").json()
         self.assertEqual(r["count"], 3); self.assertEqual([f["name"] for f in r["files"]], ["Ada"])
         self.assertIn("it is kept under another name", [x["why"] for x in r["left_alone"]])
-        self.assertEqual(self._all(3, True).status_code, 200); self.assertEqual((count(eli), count(self.mine)), (3, 0))
+        self.assertEqual(self._all(3, True).status_code, 200); self.assertEqual((count(ira), count(self.mine)), (3, 0))
 
     def test_erase_says_that_earlier_copies_remain(self):
         self.assertEqual(self._all(3).json()["earlier_copies"], 0)
@@ -240,6 +240,6 @@ class WholeNames(unittest.TestCase):
         c.executemany("INSERT INTO m VALUES (?)", [("Al",), ("Alice",), ("al",), ("Al, Bo",), ("Sal",)])
         got = sorted(r[0] for r in c.execute(f"SELECT author FROM m WHERE {sql}", params))
         self.assertNotIn("Alice", got); self.assertNotIn("Sal", got); self.assertIn("Al", got)
-        c.executemany("INSERT INTO m VALUES (?)", [("Mary Jane",), ("Maryjane",), ("Eli + Mary Jane",), ("Eli+Maryjane",)])
+        c.executemany("INSERT INTO m VALUES (?)", [("Mary Jane",), ("Maryjane",), ("Ira + Mary Jane",), ("Ira+Maryjane",)])
         got = sorted(r[0] for r in c.execute(f"SELECT author FROM m WHERE {sql}", v._author_params("Mary Jane")))
-        self.assertEqual(got, ["Eli + Mary Jane", "Mary Jane"])
+        self.assertEqual(got, ["Ira + Mary Jane", "Mary Jane"])

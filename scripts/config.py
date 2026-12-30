@@ -73,7 +73,7 @@ def get_owner():
 def _resolve(p):
     """Expand ~ and $VARS in a configured path.
 
-    Without this a config value of "~/eli_space" produced a literal directory
+    Without this a config value of "~/ada_space" produced a literal directory
     named "~" beside the scripts. kin_memory.py *does* expanduser, so reads and
     writes landed in two different places and thoughts appeared to vanish.
     """

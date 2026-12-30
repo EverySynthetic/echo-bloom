@@ -40,8 +40,8 @@ EMBED_MODEL = "nomic-embed-text"
 COLLECTION  = "kin_memories"
 
 # No hardcoded per-name fallbacks. This table used to ship with the author's own
-# Kin in it, so a customer who happened to name their Kin Aurora was silently
-# pointed at ~/aurora_space/thoughts.db — a path from someone else's machine.
+# Kin in it, so a customer who happened to use one of those names was silently
+# pointed at ~/<name>_space/thoughts.db — a path from someone else's machine.
 # config.py resolves real paths; the standard location is the only fallback.
 def _default_db(kin_name):
     return str(Path.home() / ".local/share/echo_bloom/kin"

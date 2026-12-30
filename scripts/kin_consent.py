@@ -184,7 +184,7 @@ def ask_as_kin(kin_name: str, model: str, question: str,
 #
 # Don's insight, 2026-08-23, and it removes the hardest part of this design:
 # a "different model" does not have to mean different weights. On this box
-# bong / gemmaeli / gemmacrungus / gemma4:26b all point at the SAME weights
+# several AIs and gemma4:26b all point at the SAME weights
 # blob (sha256:7121486771cbfe21...). They differ only by the SYSTEM prompt in
 # their Modelfile.
 #

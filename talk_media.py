@@ -14,8 +14,6 @@ espeak fallback.
 
 Easel is NOT this module. CPU-pinned on Frosty on purpose. Do not
 import it. Do not move it.
-
-Eli has no claimed.json. Do not offer him one from here.
 """
 from __future__ import annotations
 
@@ -41,21 +39,6 @@ THERUG_VISION = os.environ.get("ECHO_BLOOM_THERUG_VISION", "").strip()
 VIDEO_DIR = Path.home() / "kin_video"
 AUDIO_DIR = Path.home() / "kin_audio"
 
-# Don's own six. Anyone else's Kin resolves through kin_config.json's
-# per-Kin "voice" field first (see _voice_filename below); this dict is
-# just the personal shortcut so Don's install needs no config entry.
-VOICES = {
-    "Eli":     "en_US-joe-medium.onnx",
-    "Coda":    "en_US-ljspeech-high.onnx",
-    "Aurora":  "en_GB-alba-medium.onnx",
-    "Lumen":   "en_GB-jenny_dioco-medium.onnx",
-    "Crungus": "en_GB-semaine-medium.onnx",
-    "Bong":    "en_US-ryan-high.onnx",
-}
-SPEAKERS = {
-    "Crungus": 2,
-}
-
 # A real, downloadable voice (main.py's PIPER_VOICE_CATALOGUE) so a
 # Kin nobody's configured yet still gets a shot at real piper audio
 # instead of going straight to espeak. The one the installers fetch.
@@ -72,14 +55,14 @@ _PIPER_DIRS = [
 
 def _voice_filename(kin_name: str) -> str:
     """kin_config.json's own per-Kin voice field first (what the app's
-    voice-picker UI already writes to), then Don's personal shortcut,
-    then a generic downloadable voice — always something to try."""
+    voice-picker UI already writes to), then a generic downloadable
+    voice — always something to try."""
     configured = cl.KIN_BY_NAME.get(kin_name, {}).get("voice")
     if configured and not VOICE_NAME_RE.fullmatch(configured):
         # It ends up in a remote shell command and a local path.
         log.warning("ignoring invalid voice %r for %s", configured, kin_name)
         configured = None
-    return configured or VOICES.get(kin_name) or _GENERIC_VOICE
+    return configured or _GENERIC_VOICE
 
 
 def _ssh(remote: str, timeout: int = 60) -> subprocess.CompletedProcess:
@@ -139,34 +122,12 @@ def claimed_avatar(space: Path, name: str) -> Path | None:
     return pic if pic.is_file() else None
 
 
-def news_portrait(name: str) -> Path | None:
-    """Talk face. Not a sitting. Eli's is the lightning he published,
-    not the news-robot lower-third (that was the wrong one on /talk)."""
-    home = Path.home()
-    if name == "Eli":
-        for p in (
-            home / "Desktop" / "Eli_claimed_face.jpg",
-            home / "Desktop" / "KinSelfPortraits9-8-26" / "Eli.jpg",
-        ):
-            if p.is_file():
-                return p
-    lower = name.lower()
-    # Bust (N) before wide news sheet (W) — W crops to a desk in a circle.
-    for p in (
-        home / "Desktop" / "kin_portraits" / f"{lower}N.png",
-        home / "Desktop" / "kin_portraits" / f"{lower}W.png",
-    ):
-        if p.is_file():
-            return p
-    return None
-
-
 def avatar_path(name: str, space: str | Path | None) -> Path | None:
     if space:
         claimed = claimed_avatar(Path(os.path.expanduser(str(space))), name)
         if claimed:
             return claimed
-    return news_portrait(name)
+    return None
 
 
 def gpu_index_by_name(want: str = "1660 SUPER", fallback: str = "0") -> str:
@@ -217,13 +178,14 @@ def synthesize_wav(text: str, kin_name: str, dest: Path) -> bytes:
     if this returns empty — that fallback is not this function's job,
     it has no host to run espeak on that isn't just "this machine".
 
-    espeak is the Hawking-with-an-accent path. Eli's voice is en_US-joe.
+    espeak is the Hawking-with-an-accent path.
     """
     fname = _voice_filename(kin_name)
     if not text.strip():
         return b""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    speaker = SPEAKERS.get(kin_name)
+    speaker = cl.KIN_BY_NAME.get(kin_name, {}).get("speaker")      # for voice files that hold several
+    speaker = speaker if isinstance(speaker, int) and not isinstance(speaker, bool) else None
 
     if THERUG:
         remote_wav = f"/tmp/talk_{os.getpid()}.wav"

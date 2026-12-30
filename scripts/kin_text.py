@@ -50,10 +50,10 @@ def clean_reply(text: str, name: str = "") -> str:
 def normalise_model(tag: str) -> str:
     """Compare model tags the way Ollama and a config file disagree about them.
 
-    Ollama reports `cogitocoda:latest`; kin_config.json usually says
-    `cogitocoda`. Comparing them raw meant a Kin's own persona model was not
+    Ollama reports `my-ada:latest`; kin_config.json usually says
+    `my-ada`. Comparing them raw meant a Kin's own persona model was not
     recognised as a persona model, and the agent picker would hand an agent
-    task to Coda -- who would answer as Coda, because that is what that model
+    task to Ada -- who would answer as Ada, because that is what that model
     is for.
     """
     tag = (tag or "").strip().lower()

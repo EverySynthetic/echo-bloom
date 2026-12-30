@@ -354,8 +354,8 @@ class ChatStreamError(Exception):
 
     str(self) is the line the UI should show. Raised instead of yielded
     so the room can mark a failure instead of storing it as that Kin's
-    words — a 180s load timeout used to become Coda speaking
-    '[Coda stopped responding…]'.
+    words — a 180s load timeout used to become that AI speaking
+    '[Ada stopped responding…]'.
     """
 
 
@@ -447,7 +447,7 @@ async def stream_chat(kin_name, message, history=None, system_extra=None,
                 # NOT total=. This is a STREAM: `total` caps the whole
                 # response, so a large model writing a long answer gets cut
                 # off mid-sentence no matter how healthily it is streaming.
-                # Don asked Coda (32.8B) an open question on 2026-08-24 and
+                # Don asked a 32.8B model an open question on 2026-08-24 and
                 # got "[Connection error: ]" at exactly 120s, twice, while
                 # Ollama was answering fine.
                 #

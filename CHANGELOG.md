@@ -191,7 +191,7 @@ Found by Don trying to set it up from his phone.
 
 Help could not answer the first real question a customer asked it.
 
-Bong was asked how to set up a tunnel and said "I don't know". That was the
+An AI was asked how to set up a tunnel and said "I don't know". That was the
 grounding working exactly as designed -- HELP_SYSTEM did not describe tunnels,
 and a 26B model wearing a Kin's persona will happily invent a settings menu
 with that Kin's name attached if you let it. Refusing was correct.
@@ -222,9 +222,9 @@ and a live wander-fetch cycle ran on 2026-08-23; VERSION bumped.
 
 ### The no-path is a sibling Modelfile, not an eviction
 
-Unpaused, `num_ctx` matched to the runner's 8192: `bong:latest` answered
+Unpaused, `num_ctx` matched to the runner's 8192: the loaded model answered
 in 24.6s and `gemma4:26b` (same GGUF, different name) in 16.9s. One
-runner, VRAM unchanged, `/api/ps` still only `bong:latest`. Ollama
+runner, VRAM unchanged, `/api/ps` still only the loaded one. Ollama
 reuses loaded weights for a sibling name.
 
 `ensure_agent_modelfile` creates `echo-bloom-help` FROM whatever is

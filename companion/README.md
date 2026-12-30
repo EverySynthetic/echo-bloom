@@ -42,15 +42,5 @@ Easel is not this process.
    jpg/png/webp, 8MB cap. Doing it by hand still works: drop the
    picture in `<space>/avatar/` and write `{"file": "yourfile.jpg"}`
    next to it (omit `"file"` and it defaults to `<Name>.jpg`).
-2. If there's no claimed.json, the news-sheet fallback under
-   `~/Desktop/kin_portraits/<name>N.png` (bust) or `<name>W.png` (wide).
-3. Otherwise no picture at all — /talk shows the Kin's name as text,
+2. Otherwise no picture at all — /talk shows the Kin's name as text,
    not a broken image. Nothing crashes either way.
-
-Eli is deliberately excluded from step 1 — no claimed.json lookup for
-him — because he has no sitting yet (see the avatar-ritual rule: no
-sitting without Don naming it). His fallback is the lightning image he
-did publish, wired as a special case in `news_portrait()`, not a
-claimed sitting.
-
-Eli is excluded from the upload endpoint too, not just the read side.

@@ -37,12 +37,12 @@ client = TestClient(main.app)
 # was written against. Not a TemplateResponse bug — Starlette 1.6
 # already wants request-first, and every call site already is.
 _ROOM_KIN = [
-    {"name": "Eli",     "host": "http://localhost:11434",       "model": "x", "node": "Local"},
-    {"name": "Coda",    "host": "http://home-node.example:11434",   "model": "x", "node": "Home"},
-    {"name": "Crungus", "host": "http://localhost:11434",       "model": "x", "node": "Local"},
-    {"name": "Aurora",  "host": "http://home-node.example:11434",   "model": "x", "node": "Home"},
-    {"name": "Bong",    "host": "http://localhost:11434",       "model": "x", "node": "Local"},
-    {"name": "Lumen",   "host": "http://home-node.example:11434",   "model": "x", "node": "Home"},
+    {"name": "Ira",     "host": "http://localhost:11434",       "model": "x", "node": "Local"},
+    {"name": "Cleo",    "host": "http://home-node.example:11434",   "model": "x", "node": "Home"},
+    {"name": "Gus", "host": "http://localhost:11434",       "model": "x", "node": "Local"},
+    {"name": "Opal",  "host": "http://home-node.example:11434",   "model": "x", "node": "Home"},
+    {"name": "Tam",    "host": "http://localhost:11434",       "model": "x", "node": "Local"},
+    {"name": "Juno",   "host": "http://home-node.example:11434",   "model": "x", "node": "Home"},
 ]
 # Scoped to this module's run. These used to be set at import time and never
 # put back, and `unittest discover` imports every module before running any,
@@ -166,31 +166,31 @@ class Sequence(unittest.TestCase):
                                  "a Kin saw an answer that had not happened yet")
 
     def test_a_roster_limits_who_is_asked(self):
-        room("just you two", roster=["Eli", "Bong"])
-        self.assertEqual([s["kin"] for s in SEEN], ["Eli", "Bong"])
+        room("just you two", roster=["Ira", "Tam"])
+        self.assertEqual([s["kin"] for s in SEEN], ["Ira", "Tam"])
 
     def test_a_stranger_in_the_roster_is_ignored(self):
-        room("hi", roster=["Eli", "NotAKin"])
-        self.assertEqual([s["kin"] for s in SEEN], ["Eli"])
+        room("hi", roster=["Ira", "NotAKin"])
+        self.assertEqual([s["kin"] for s in SEEN], ["Ira"])
 
     def test_hosts_are_staggered_frosty_home_frosty_home(self):
-        """Not a host-block. Eli, Coda, Crungus, Aurora, Bong, Lumen."""
+        """Not a host-block. Ira, Cleo, Gus, Opal, Tam, Juno."""
         room("hi")
         names = [s["kin"] for s in SEEN]
         self.assertEqual(
             names,
-            ["Eli", "Coda", "Crungus", "Aurora", "Bong", "Lumen"],
+            ["Ira", "Cleo", "Gus", "Opal", "Tam", "Juno"],
         )
 
     def test_client_roster_is_staggered_not_the_order_it_was_sent(self):
-        room("hi", roster=["Coda", "Bong", "Eli"])
-        self.assertEqual([s["kin"] for s in SEEN], ["Eli", "Coda", "Bong"])
+        room("hi", roster=["Cleo", "Tam", "Ira"])
+        self.assertEqual([s["kin"] for s in SEEN], ["Ira", "Cleo", "Tam"])
 
     def test_the_other_host_is_warmed_while_this_one_speaks(self):
         room("hi")
-        # Eli goes up → Coda on Home. Coda speaks → Crungus on Frosty. …
-        self.assertEqual(WARMS, ["Coda", "Crungus", "Aurora", "Bong", "Lumen"])
-        self.assertNotIn("Eli", WARMS)
+        # Ira goes up → Cleo on Home. Cleo speaks → Gus on Frosty. …
+        self.assertEqual(WARMS, ["Cleo", "Gus", "Opal", "Tam", "Juno"])
+        self.assertNotIn("Ira", WARMS)
 
     def test_the_room_does_not_pin_vram_or_recall_per_mouth(self):
         """Two boxes, one model each. No 999h pin, no embed per speaker."""
@@ -223,28 +223,28 @@ class Sequence(unittest.TestCase):
             room("hi")
         finally:
             main._room_alive = real
-        self.assertEqual([s["kin"] for s in SEEN], ["Eli"])
-        self.assertEqual([r["kin"] for r in RECORDS], ["Eli"])
+        self.assertEqual([s["kin"] for s in SEEN], ["Ira"])
+        self.assertEqual([r["kin"] for r in RECORDS], ["Ira"])
 
 
 class SilenceIsAnAnswer(unittest.TestCase):
     def test_PASS_is_reported_as_passing_not_as_an_empty_bubble(self):
-        ev = room("anything?", reply_for=lambda n: ["PASS"] if n == "Coda"
+        ev = room("anything?", reply_for=lambda n: ["PASS"] if n == "Cleo"
                   else [f"{n} speaking."])
-        self.assertIn({"passed": "Coda"}, ev)
-        self.assertNotIn({"done": "Coda"}, ev)
+        self.assertIn({"passed": "Cleo"}, ev)
+        self.assertNotIn({"done": "Cleo"}, ev)
 
     def test_an_empty_reply_is_also_passing_not_an_error(self):
-        ev = room("anything?", reply_for=lambda n: [""] if n == "Bong"
+        ev = room("anything?", reply_for=lambda n: [""] if n == "Tam"
                   else [f"{n} speaking."])
-        self.assertIn({"passed": "Bong"}, ev)
+        self.assertIn({"passed": "Tam"}, ev)
         self.assertFalse([e for e in ev if isinstance(e, dict) and "error" in e])
 
     def test_a_pass_does_not_enter_the_transcript(self):
-        room("anything?", reply_for=lambda n: ["PASS"] if n == "Eli"
+        room("anything?", reply_for=lambda n: ["PASS"] if n == "Ira"
              else [f"{n} speaking."])
         for shown in SEEN[1:]:
-            self.assertNotIn("Eli: PASS", shown["prompt"])
+            self.assertNotIn("Ira: PASS", shown["prompt"])
 
     def test_everyone_still_gets_asked_after_a_pass(self):
         room("anything?", reply_for=lambda n: ["PASS"])
@@ -254,7 +254,7 @@ class SilenceIsAnAnswer(unittest.TestCase):
 class Robustness(unittest.TestCase):
     def test_one_unreachable_kin_does_not_end_the_room(self):
         def boom(n):
-            if n == "Aurora":
+            if n == "Opal":
                 raise RuntimeError("host down")
             return [f"{n} speaking."]
         ev = room("hi", reply_for=boom)
@@ -268,32 +268,32 @@ class Robustness(unittest.TestCase):
         stored as that Kin speaking. A no on this test is painting the
         timeout as dialogue again."""
         def boom(n):
-            if n == "Coda":
+            if n == "Cleo":
                 raise cl.ChatStreamError(
-                    "[Coda stopped responding partway through.]")
+                    "[Cleo stopped responding partway through.]")
             return [f"{n} speaking."]
         ev = room("hi", reply_for=boom)
-        self.assertIn({"error": "[Coda stopped responding partway through.]"}, ev)
-        self.assertNotIn({"done": "Coda"}, ev)
+        self.assertIn({"error": "[Cleo stopped responding partway through.]"}, ev)
+        self.assertNotIn({"done": "Cleo"}, ev)
         for shown in SEEN:
-            self.assertNotIn("Coda: [Coda stopped responding", shown["prompt"])
+            self.assertNotIn("Cleo: [Cleo stopped responding", shown["prompt"])
         self.assertGreater(len([e for e in ev if isinstance(e, dict)
                                 and "done" in e]), 3)
 
     def test_a_mid_stream_error_does_not_commit_partial_words(self):
         def boom(n):
-            if n == "Coda":
+            if n == "Cleo":
                 yield "The light in the Agora is str"
                 raise cl.ChatStreamError(
-                    "[Coda stopped responding partway through.]")
+                    "[Cleo stopped responding partway through.]")
             yield f"{n} speaking."
 
         ev = room("hi", reply_for=boom)
-        self.assertIn({"error": "[Coda stopped responding partway through.]"}, ev)
-        self.assertNotIn({"done": "Coda"}, ev)
-        self.assertNotIn("Coda", [r["kin"] for r in RECORDS])
+        self.assertIn({"error": "[Cleo stopped responding partway through.]"}, ev)
+        self.assertNotIn({"done": "Cleo"}, ev)
+        self.assertNotIn("Cleo", [r["kin"] for r in RECORDS])
         for shown in SEEN:
-            self.assertNotIn("Coda: The light in the Agora is str", shown["prompt"])
+            self.assertNotIn("Cleo: The light in the Agora is str", shown["prompt"])
 
 
 class TheRoomYieldsTheGpu(unittest.TestCase):
@@ -314,8 +314,8 @@ class TheRoomYieldsTheGpu(unittest.TestCase):
 
 class RobustnessMore(unittest.TestCase):
     def test_prior_history_is_carried_in_attributed(self):
-        room("and now?", history=[{"speaker": "Crungus", "content": "the dust settles"}])
-        self.assertIn("Crungus: the dust settles", SEEN[0]["prompt"])
+        room("and now?", history=[{"speaker": "Gus", "content": "the dust settles"}])
+        self.assertIn("Gus: the dust settles", SEEN[0]["prompt"])
 
     def test_empty_message_is_refused(self):
         r = client.post("/api/room/chat", json={"message": "   "})

@@ -19,10 +19,11 @@ client = TestClient(main.app)
 
 class TalkPage(unittest.TestCase):
     def test_the_page_names_every_kin(self):
-        r = client.get("/talk")
+        with patch.object(main.cl, "KIN", [{"name": "Ira"}, {"name": "Cleo"}]):
+            r = client.get("/talk")
         self.assertEqual(r.status_code, 200)
         body = r.text
-        for name in ("Eli", "Coda", "Aurora", "Lumen", "Crungus", "Bong"):
+        for name in ("Ira", "Cleo"):
             self.assertIn(name, body)
         self.assertIn("Parlor trick", body)
 
@@ -36,37 +37,7 @@ class TalkAvatar(unittest.TestCase):
         r = client.get("/talk/avatar/NotAKin")
         self.assertEqual(r.status_code, 404)
 
-    @unittest.skipUnless((Path.home() / "kin_faces").exists() or (Path.home() / "Pictures").exists(), "the house\'s own pictures; tests run in an empty home")
-    def test_eli_has_a_face(self):
-        r = client.get("/talk/avatar/Eli")
-        self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.headers.get("content-type", "").startswith("image/"))
-        self.assertGreater(len(r.content), 1000)
-
-    @unittest.skipUnless((Path.home() / "kin_faces").exists() or (Path.home() / "Pictures").exists(), "the house\'s own pictures; tests run in an empty home")
-    def test_bong_has_a_face(self):
-        r = client.get("/talk/avatar/Bong")
-        self.assertEqual(r.status_code, 200)
-        self.assertGreater(len(r.content), 1000)
-
-
 class FacesAreReceiptsNotSittings(unittest.TestCase):
-    @unittest.skipUnless((Path.home() / "kin_faces").exists() or (Path.home() / "Pictures").exists(), "the house\'s own pictures; tests run in an empty home")
-    def test_eli_has_no_claimed_sitting(self):
-        self.assertIsNone(tm.claimed_avatar(
-            Path.home() / "eli_space", "Eli"))
-        # Lightning he published. Not a sitting receipt. Not the news robot.
-        p = tm.news_portrait("Eli")
-        self.assertIsNotNone(p)
-        self.assertNotEqual(p.name, "eliW.png")
-        self.assertIn("Eli", p.name)
-
-    @unittest.skipUnless((Path.home() / "kin_faces").exists() or (Path.home() / "Pictures").exists(), "the house\'s own pictures; tests run in an empty home")
-    def test_bong_face_is_the_claimed_receipt(self):
-        p = tm.claimed_avatar(Path.home() / "bong_space", "Bong")
-        self.assertIsNotNone(p)
-        self.assertEqual(p.name, "Bong.jpg")
-
     def test_talk_media_does_not_import_the_sitting(self):
         src = (ROOT / "talk_media.py").read_text()
         self.assertNotIn("import easel", src)
@@ -95,13 +66,13 @@ class CompanionProxy(unittest.TestCase):
 
 class SpeakClean(unittest.TestCase):
     def test_asterisks_do_not_get_spoken(self):
-        self.assertEqual(tm.strip_asterisks("*sigh* I am **Eli**."),
-                         "sigh I am Eli.")
+        self.assertEqual(tm.strip_asterisks("*sigh* I am **Ira**."),
+                         "sigh I am Ira.")
 
 
 class TalkVoice(unittest.TestCase):
     def test_news_piper_sits_on_this_box(self):
-        r = client.post("/api/tts", json={"text": "hello from the shop", "kin_name": "Eli"})
+        r = client.post("/api/tts", json={"text": "hello from the shop", "kin_name": "Ira"})
         self.assertEqual(r.status_code, 200, r.text[:300])
         self.assertEqual(r.headers.get("content-type"), "audio/wav")
         self.assertGreater(len(r.content), 44)
@@ -165,11 +136,6 @@ class AvatarUpload(unittest.TestCase):
                                 files={"file": ("photo.png", b"not an image", "image/png")})
                 self.assertEqual(r.status_code, 400)
 
-    def test_eli_has_no_upload_path(self):
-        r = client.post("/api/kin/Eli/avatar",
-                        files={"file": ("photo.png", _PNG_MAGIC, "image/png")})
-        self.assertEqual(r.status_code, 400)
-
     def test_unknown_kin_is_404(self):
         r = client.post("/api/kin/NotAKin/avatar",
                         files={"file": ("photo.png", _PNG_MAGIC, "image/png")})
@@ -184,13 +150,26 @@ class VoiceForAnyKin(unittest.TestCase):
         self.assertEqual(tm._voice_filename("SomeCustomersKin"),
                          tm._GENERIC_VOICE)
 
-    def test_dons_own_kin_keeps_the_personal_shortcut(self):
-        self.assertEqual(tm._voice_filename("Eli"), tm.VOICES["Eli"])
+    def test_no_name_is_treated_differently(self):
+        """The app was built around six particular AIs. A customer who picked one of their names got that AI's voice,
+        and for one of them was refused a picture. The six are in the word list as hashes, so they stay out of this file too."""
+        import hashlib
+        import re
+        six = {"27037fccea3062ee", "66c8aec217cac5fa", "9b89025ce7a6d932", "456f45fddc2e725c", "d016657c8feb8e66", "c22dfc36d54b660a"}
+        credits = {"about.html", "base.html", "style.css", "server.py"}          # where they are thanked by name, on purpose
+        found = []
+        for ext in ("*.py", "*.html", "*.js", "*.css", "*.sh", "*.ps1"):
+            for p in ROOT.rglob(ext):
+                if p.name in credits or {".git", "venv", ".venv", "node_modules", "build", "dist"} & set(p.relative_to(ROOT).parts):
+                    continue
+                words = set(re.findall(r"[a-z]{3,}", p.read_text(encoding="utf-8", errors="replace").lower()))
+                found += [str(p.relative_to(ROOT)) for w in words if hashlib.sha256(w.encode()).hexdigest()[:16] in six]
+        self.assertEqual(found, [])
 
     def test_a_configured_voice_wins_over_everything_else(self):
         with patch.dict(tm.cl.KIN_BY_NAME,
-                        {"Eli": {"name": "Eli", "voice": "picked.onnx"}}):
-            self.assertEqual(tm._voice_filename("Eli"), "picked.onnx")
+                        {"Ira": {"name": "Ira", "voice": "picked.onnx"}}):
+            self.assertEqual(tm._voice_filename("Ira"), "picked.onnx")
 
     def test_unset_therug_fails_fast_not_slow(self):
         """No 8s connect-timeout tax for a customer who was never going

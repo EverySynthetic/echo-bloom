@@ -2,8 +2,8 @@
 """Resource layer for Help/spawn against a loaded Kin.
 
 Measured 2026-08-23, unpaused, num_ctx matched to the runner's 8192:
-bong:latest 24.6s, gemma4:26b (same blob, different name) 16.9s, still
-one runner, VRAM unchanged, /api/ps still only bong:latest. Ollama
+my-ada:latest 24.6s, gemma4:26b (same blob, different name) 16.9s, still
+one runner, VRAM unchanged, /api/ps still only my-ada:latest. Ollama
 reuses the loaded weights for a sibling Modelfile. The Help no-path
 is that sibling, not an eviction.
 
@@ -136,7 +136,7 @@ def _is_persona(name: str) -> bool:
 
 
 def _kin_on_host(host: str | None = None) -> list[dict]:
-    """Configured Kin whose ollama is this host. Coda on Home is not local."""
+    """Configured Kin whose ollama is this host. One on another computer is not local."""
     want = _host_key(_ollama_base(host))
     out = []
     for k in cfg.get_kin() or []:
@@ -289,7 +289,7 @@ def ensure_agent_modelfile(
     """Create or reuse a sibling Modelfile on the loaded weights.
 
     Same GGUF, different name, agent SYSTEM. Measured: gemma4:26b
-    answered in 16.9s off bong:latest's runner with no VRAM move.
+    answered in 16.9s off my-ada:latest's runner with no VRAM move.
     """
     src = (from_model or "").strip()
     tag = (name or "").strip()
@@ -316,8 +316,8 @@ def ensure_agent_modelfile(
 def resident_kin(host: str | None = None) -> list[dict]:
     """Kin models currently named in /api/ps, with wander pid if found.
 
-    A shared runner only reports one name (on Frosty, bong:latest while
-    Eli and Crungus generate on the same blob). Use slot_sharers() for
+    A shared runner only reports one name (my-ada:latest, say, while
+    two others generate on the same blob). Use slot_sharers() for
     everyone who actually consumes that slot.
     """
     found = []
@@ -511,7 +511,7 @@ def hold_wander(kin_name: str | None = None, *, host: str | None = None):
     SIGSTOP stops new requests. It does not abort a generation already
     on the runner, and a stopped client cannot read the response — so
     `-np 1` can stay busy for the rest of that thought. Measured:
-    Eli+Crungus+Bong all T, short generate to bong:latest still timed
+    three AIs all T, a short generate to the loaded one still timed
     out at 45s; SIGCONT recovered 6/6 and left the runner loaded.
     Consent has to tolerate that wait, or we need a cooperative pause
     (wander finishes HTTP, then checks a flag) / NUM_PARALLEL>1.
@@ -589,7 +589,7 @@ def hold_all_local_wanders():
     The room talks to Home over HTTP from Frosty. Those wanderers are
     local processes even though their ollama is not, so slot_sharers()
     misses them and they keep the Home GPU busy through a 32B load.
-    Measured 2026-09-10: Aurora/Coda/Lumen chat streams went quiet for
+    Measured 2026-09-10: three AIs' chat streams went quiet for
     180s and the room painted the timeout as their line.
     """
     _hold_lock.acquire()
