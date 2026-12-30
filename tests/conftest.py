@@ -22,6 +22,19 @@ for _k in [k for k in os.environ if k.startswith(("ECHO_BLOOM_", "KIN_"))]:
     del os.environ[_k]
 
 
+# The same by network, here and in every program a test starts: see guard/sitecustomize.py.
+_GUARD = str(Path(__file__).resolve().parent / "guard")
+os.environ["PYTHONPATH"] = os.pathsep.join([_GUARD, *filter(None, [os.environ.get("PYTHONPATH")])])
+os.environ["ECHO_BLOOM_EMBED_URL"] = "http://127.0.0.1:9/api/embeddings"
+sys.path.insert(0, _GUARD)
+import sitecustomize as _loaded  # noqa: E402,F401  (this process; Python loads it by itself in the ones a test starts)
+
+if not hasattr(_loaded, "ReachedOut"):
+    import importlib
+    sys.modules.pop("sitecustomize", None)
+    importlib.import_module("sitecustomize")
+
+
 def _outside(p):
     p = Path(str(p)).expanduser()
     p = p.resolve() if p.is_absolute() else p
