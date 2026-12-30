@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
+import store_key  # the key to the memory server: every call to it goes through this
 
 sys.path.insert(0, str(Path(__file__).parent))
 import config as cfg
@@ -88,7 +89,7 @@ def _parse_ts(value):
 
 def get_entries(limit):
     try:
-        r = requests.get(f"{VAULT_URL}/recall/all",
+        r = store_key.get(f"{VAULT_URL}/recall/all",
                          params={"limit": limit}, timeout=10)
         if r.ok:
             data = r.json()
@@ -194,7 +195,7 @@ def write_reflection(model, beats):
 
 def save(content):
     try:
-        r = requests.post(f"{VAULT_URL}/remember", json={
+        r = store_key.post(f"{VAULT_URL}/remember", json={
             "author":     AUTHOR,
             "layer":      "reflection",
             "content":    content,

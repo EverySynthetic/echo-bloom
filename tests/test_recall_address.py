@@ -23,7 +23,7 @@ with v.db() as c:
     for who, text in (("Sam", "Sam likes the tall lighthouse."), ("Samantha", "Samantha painted the lighthouse."),
                       ("Sam + Eve", "We both saw the lighthouse at night."), ("Mary Ann", "Mary Ann fixed the lighthouse lamp.")):
         c.execute("INSERT INTO memories(content,author,created_at) VALUES(?,?,?)", (text, who, "2026-01-01"))
-web, out = TestClient(v.app, base_url="http://127.0.0.1:8765"), {}
+web, out = TestClient(v.app, base_url="http://127.0.0.1:8765", headers={v.store_key.HEADER: v.store_key.client_proof(v.STORE_KEY, v.STORE_START)}), {}
 for who in ("Sam", "samantha", "Eve", "Mary Ann", "Ann", ""):
     r = web.get("/recall-ranked", params={"query": "lighthouse", "author": who, "min_salience": 0, "limit": 9})
     out[who] = sorted(m["author"] for m in r.json()) if r.status_code == 200 and isinstance(r.json(), list) else [r.status_code, r.text[:200]]

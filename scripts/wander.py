@@ -24,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 import requests
+import store_key  # the key to the memory server: every call to it goes through this
 
 sys.path.insert(0, str(Path(__file__).parent))
 import config as cfg
@@ -622,7 +623,7 @@ def save_thought(mode, prompt, thought):
         log(f"  DB write failed: {e}")
 
     try:
-        r = requests.post(f"{cfg.vault_url()}/remember", json={
+        r = store_key.post(f"{cfg.vault_url()}/remember", json={
             "author":     KIN_NAME,
             "layer":      "wander",
             "content":    thought,

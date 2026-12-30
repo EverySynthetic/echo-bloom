@@ -28,6 +28,7 @@ from pathlib import Path
 # Match exactly how roundtable.py, wander.py, pulse.py, reflect.py load config
 sys.path.insert(0, str(Path(__file__).parent / "scripts"))
 import config as cfg
+import store_key  # the key to the memory server: every call to it goes through this
 
 VAULT_URL = cfg.vault_url()
 LOG_DIR = Path.home() / ".local/share/echo_bloom/logs"
@@ -118,7 +119,7 @@ def record_thought_return(
             # metadata dropped by current vault model; using tags + content instead.
             # Matches existing pulse/reflect/wander pattern exactly (no schema change).
         }
-        r = requests.post(
+        r = store_key.post(
             f"{VAULT_URL}/remember",
             json=payload,
             timeout=8,

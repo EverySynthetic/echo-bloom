@@ -24,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 import requests
+import store_key  # the key to the memory server: every call to it goes through this
 
 sys.path.insert(0, str(Path(__file__).parent))
 import config as cfg
@@ -145,7 +146,7 @@ def build_narrative(snap):
 
 def write_to_vault(narrative):
     try:
-        r = requests.post(
+        r = store_key.post(
             f"{VAULT_URL}/remember",
             json={
                 "content": narrative,

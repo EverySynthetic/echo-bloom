@@ -215,7 +215,7 @@ class CallSiteCompleteness(unittest.TestCase):
     something out of this process either writes a line or is on this list with the reason it need not.
     A new fetch, post or email added to an acting script without one of those fails here."""
     ACTING = ("wander", "wander_fetch", "reflect", "bedtime", "roundtable", "pulse")
-    OUTBOUND = __import__("re").compile(r"\b(requests\.(get|post|put|delete|request|head|Session)|urlopen|urllib\.request|smtplib|aiohttp|httpx)\b")
+    OUTBOUND = __import__("re").compile(r"\b(requests\.(get|post|put|delete|request|head|Session)|store_key\.(get|post|delete)|urlopen|urllib\.request|smtplib|aiohttp|httpx)\b")
     # (script.function): why no line of its own
     ALLOW = {
         "wander.fetch_wikipedia": "a resolver; try_web_fetch writes the line before calling it (tested below)",

@@ -9,6 +9,16 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 ---
 
+## 1.3.6.9
+
+**Other accounts on the same computer can't reach your memories.** The memory server only answered programs on your own computer, but it had no login, so someone signed in to a different account on that computer could read, change or delete everything your AI remembers. It now answers only programs that hold a key, kept in a file only your account can open, and your AI sends nothing until the memory server has proved it is the real one. You don't need to do anything.
+
+- **If your memory lives on another computer** (you typed its address in setup): after updating that computer, copy its `~/.local/share/echo_bloom/store.key` to `~/.config/kin_app/store.key` on this one. Until that computer is updated and you've copied the key, this one uses it as before, without proof that it's the real one.
+- **How we checked.** On Linux, with two real accounts, one of them trying to get in; and an update from 1.3.6.8 on two test installs.
+- **Not checked on a real machine:** two accounts on Windows or on a Mac.
+
+**Your AI's name is only a name.** The app was first built around six particular AIs. If you gave yours one of their names, it got that AI's voice, and with one of them you couldn't add a picture. Every name is treated the same now. If your AI has one of those names and you never picked a voice, it may sound different after this update: pick one next to the speaker button.
+
 ## 1.3.6.8
 
 **Typing on an AI's own page works again.** In 1.3.6.6 and 1.3.6.7, a message typed on an AI's page emptied the box and sent nothing. The first page you see with one AI, and the room, were not affected. A change to how an ended conversation is shown had removed a piece the page needed, and none of our tests opened the page. Now they open every page in a real browser and send a message.

@@ -51,6 +51,7 @@ from version import VERSION, CHANGELOG
 # before. naming_common imports nothing but `re` on purpose: a third-party
 # dependency here would stop the whole app booting over a name-tidying helper.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
+import store_key  # noqa: E402  the key to the memory server: every call to it goes through this
 from naming_common import clean_name, clean_pronoun  # noqa: E402
 
 # ── Hardware capability detection ──────────────────────────────────────────────
@@ -2767,7 +2768,7 @@ async def api_naming_ritual(request: Request, _=Depends(require_auth)):
 # ── Vault browser ──────────────────────────────────────────────────────────────
 
 _DEFAULT_QDRANT = "http://localhost:6333"
-_DEFAULT_VAULT  = "http://localhost:8765"
+_DEFAULT_VAULT  = "http://127.0.0.1:8765"
 
 
 def _qdrant_url() -> str:
@@ -2784,12 +2785,19 @@ def _qdrant_url() -> str:
         return _DEFAULT_QDRANT
 
 
+@app.exception_handler(store_key.StoreRefused)
+async def _store_refused(request: Request, exc: store_key.StoreRefused):
+    return JSONResponse({"detail": "The memory server did not accept this app's key, so nothing was read or changed. "
+                                   "Restart Echo Bloom so every part runs the same version. Details are in the app log."},
+                        status_code=503)
+
+
 def _vault_url() -> str:
     if not _KIN_CONFIG_PATH.exists():
         return _DEFAULT_VAULT
     try:
         cfg = json.loads(_KIN_CONFIG_PATH.read_text())
-        return cfg.get("vault_url") or _DEFAULT_VAULT
+        return store_key.exact(cfg.get("vault_url") or _DEFAULT_VAULT)
     except Exception:
         log.exception("kin_config.json unreadable — falling back to vault at %s",
                       _DEFAULT_VAULT)
@@ -3084,8 +3092,9 @@ async def api_memory_export(layer: str = "", format: str = "json", _=Depends(req
         raise HTTPException(400, "format must be json or csv")
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.get(f"{_vault_url()}/export", params={"layer": layer} if layer else {},
+            async with session.get(f"{_vault_url()}/export", headers=store_key.headers(_vault_url(), "the app"), params={"layer": layer} if layer else {},
                                    timeout=aiohttp.ClientTimeout(total=120)) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 if r.status != 200:
                     raise _vault_down()
                 rows = await r.json()
@@ -3121,8 +3130,9 @@ async def api_memory_export(layer: str = "", format: str = "json", _=Depends(req
 async def api_memory_forget_one(memory_id: int, _=Depends(require_auth_only)):
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.delete(f"{_vault_url()}/memories/{memory_id}",
+            async with session.delete(f"{_vault_url()}/memories/{memory_id}", headers=store_key.headers(_vault_url(), "the app"),
                                       timeout=aiohttp.ClientTimeout(total=10)) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 if r.status == 404:
                     raise HTTPException(404, "That memory is already gone.")
                 if r.status != 200:
@@ -3152,8 +3162,9 @@ async def api_memory_forget(request: Request, _=Depends(require_auth_only)):
         raise HTTPException(400, "give a layer, or all: true, not both")
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.post(f"{_vault_url()}/forget", json=payload,
+            async with session.post(f"{_vault_url()}/forget", headers=store_key.headers(_vault_url(), "the app"), json=payload,
                                     timeout=aiohttp.ClientTimeout(total=60)) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 data = await r.json(content_type=None)
                 if r.status == 409:
                     raise HTTPException(409, "The number of memories changed since you looked. Nothing was forgotten; check and try again.")
@@ -3190,16 +3201,22 @@ async def api_vault(
 
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.get(f"{vault}/recall", params=params,
+            async with session.get(f"{vault}/recall", headers=store_key.headers(_vault_url(), "the app"), params=params,
                                    timeout=aiohttp.ClientTimeout(total=10)) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 entries = await r.json()
 
             count_params = {k: v for k, v in params.items() if k not in ("limit", "offset")}
-            async with session.get(f"{vault}/count", params=count_params,
+            async with session.get(f"{vault}/count", headers=store_key.headers(_vault_url(), "the app"), params=count_params,
                                    timeout=aiohttp.ClientTimeout(total=10)) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 total = (await r.json()).get("count", 0)
 
         return {"entries": entries, "total": total, "offset": offset, "limit": limit}
+    except store_key.StoreRefused:
+        # NOT "no memories": the memory is there and would not answer us.
+        return {"entries": [], "total": 0, "offset": offset, "limit": limit,
+                "error": "vault_refused", "vault_url": vault}
     except Exception:
         return {"entries": [], "total": 0, "offset": offset, "limit": limit,
                 "error": "vault_offline", "vault_url": vault}
@@ -3221,8 +3238,9 @@ async def api_vault_count(
     if exclude_layer: params["exclude_layer"] = exclude_layer
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.get(f"{vault}/count", params=params,
+            async with session.get(f"{vault}/count", headers=store_key.headers(_vault_url(), "the app"), params=params,
                                    timeout=aiohttp.ClientTimeout(total=5)) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 total = (await r.json()).get("count", 0)
         return {"total": total}
     except Exception:
@@ -3235,11 +3253,13 @@ async def api_vault_meta(_=Depends(require_auth_only)):
     vault = _vault_url()
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.get(f"{vault}/layers",
+            async with session.get(f"{vault}/layers", headers=store_key.headers(_vault_url(), "the app"),
                                    timeout=aiohttp.ClientTimeout(total=5)) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 layers_data = await r.json()
-            async with session.get(f"{vault}/authors",
+            async with session.get(f"{vault}/authors", headers=store_key.headers(_vault_url(), "the app"),
                                    timeout=aiohttp.ClientTimeout(total=5)) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 authors_data = await r.json()
         return {"layers": layers_data["layers"], "authors": authors_data["authors"]}
     except Exception:
@@ -3295,10 +3315,11 @@ async def _vault_semantic_fallback(q: str, limit: int) -> dict:
     try:
         async with aiohttp.ClientSession() as session:
             async with session.get(
-                f"{_vault_url()}/search-semantic",
+                f"{_vault_url()}/search-semantic", headers=store_key.headers(_vault_url(), "the app"),
                 params={"query": q, "limit": min(limit, 20)},
                 timeout=aiohttp.ClientTimeout(total=30),
             ) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 r.raise_for_status()
                 memories = await r.json()
         return {"results": [
@@ -3352,10 +3373,14 @@ async def api_vault_status(_=Depends(require_auth_only)):
     }
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.get(f"{vault}/", timeout=aiohttp.ClientTimeout(total=3)) as r:
-                return {"online": r.status < 500, **info}
+            async with session.get(f"{vault}/", headers=store_key.headers(_vault_url(), "the app"), timeout=aiohttp.ClientTimeout(total=3)) as r:
+                store_key.check(r.status, str(r.url), "the app")
+                # Another of the app's programs (a wander, the nightly note) may have been refused even if this one was not.
+                return {"online": r.status < 500, "refused": store_key.last_refusal(), **info}
+    except store_key.StoreRefused:
+        return {"online": True, "refused": {"who": "the app", "where": [str(p) for p in store_key.key_places()]}, **info}
     except Exception:
-        return {"online": False, **info}
+        return {"online": False, "refused": None, **info}
 
 
 @app.post("/api/vault/start")
@@ -3382,7 +3407,8 @@ async def api_vault_start(_=Depends(require_auth_only)):
     # Already up? Don't start a second one fighting for the port.
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.get(f"{vault}/", timeout=aiohttp.ClientTimeout(total=2)) as r:
+            async with session.get(f"{vault}/", headers=store_key.headers(_vault_url(), "the app"), timeout=aiohttp.ClientTimeout(total=2)) as r:
+                store_key.check(r.status, str(r.url), "the app")
                 if r.status < 500:
                     return {"started": True, "already_running": True, "url": vault}
     except Exception:
@@ -3407,8 +3433,9 @@ async def api_vault_start(_=Depends(require_auth_only)):
         await asyncio.sleep(0.5)
         try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(f"{vault}/",
+                async with session.get(f"{vault}/", headers=store_key.headers(_vault_url(), "the app"),
                                        timeout=aiohttp.ClientTimeout(total=2)) as r:
+                    store_key.check(r.status, str(r.url), "the app")
                     if r.status < 500:
                         return {"started": True, "pid": proc.pid, "url": vault}
         except Exception:
@@ -3611,7 +3638,7 @@ async def api_ingest(request: Request, _=Depends(require_auth)):
     try:
         async with aiohttp.ClientSession() as session:
             async with session.post(
-                f"{vault}/remember",
+                f"{vault}/remember", headers=store_key.headers(_vault_url(), "the app"),
                 json={
                     "author":     kin_name,
                     "layer":      "document",
@@ -3626,6 +3653,7 @@ async def api_ingest(request: Request, _=Depends(require_auth)):
                 # returned None and the caller saw vault_id: null with no
                 # reason given — the exact "offline vault looks like a
                 # successful store" case this was supposed to rule out.
+                store_key.check(r.status, str(r.url), "the app")
                 if r.status >= 300:
                     vault_error = f"vault store failed: HTTP {r.status}"
                     log.warning("ingest: vault store returned %s from %s", r.status, vault)
@@ -3658,7 +3686,7 @@ async def api_ingest(request: Request, _=Depends(require_auth)):
         for chunk in chunks:
             try:
                 async with session.post(
-                    f"{vault}/remember",
+                    f"{vault}/remember", headers=store_key.headers(_vault_url(), "the app"),
                     json={
                         "author":  kin_name,
                         "layer":   "document_chunk",
@@ -3667,6 +3695,7 @@ async def api_ingest(request: Request, _=Depends(require_auth)):
                     },
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as r:
+                    store_key.check(r.status, str(r.url), "the app")
                     if r.status < 300:
                         vault_chunks += 1
                     else:
