@@ -11,6 +11,14 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 ## 1.3.6.8
 
+**Typing on an AI's own page works again.** In 1.3.6.6 and 1.3.6.7, a message typed on an AI's page emptied the box and sent nothing. The first page you see with one AI, and the room, were not affected. A change to how an ended conversation is shown had removed a piece the page needed, and none of our tests opened the page. Now they open every page in a real browser and send a message.
+
+**You can forget saved chats.** "Forget everything" on the Memory page cleared the memory store, but your chats are also kept in a second place, so the AI could still pick up your last few exchanges. "Forget saved chats" shows how many there are, for which AI, before anything goes. It keeps a dated copy unless you choose to erase for good, and it clears the open chats in that browser too. What it does not reach: a copy kept by an earlier forget, a chat still open on a phone or in another browser, and a file kept outside Echo Bloom's own folder. It tells you about each of these. Export now includes saved chats.
+
+**An AI you take off the list keeps its record.** One click used to remove an AI and its core memories with no question. It now asks first, and adding an AI with the same name brings them back.
+
+**An AI gets its own memories, not a namesake's.** Sam could be handed Samantha's memories. Names now have to match whole.
+
 **Your memories are yours, license or not.** When a trial ended, or a key couldn't be checked, Echo Bloom locked everything, including seeing, exporting and deleting what your AI remembers. Those now always work once you're signed in. The license page links to them.
 
 **New voices.** The voice we installed (Lessac) and one we offered (Ryan) were made from recordings whose terms don't allow commercial use, so they don't belong in a paid product. New installs get Kristin. The picker offers Kristin, John, Cori and Alba. A voice you already have stays where it is. Alba is by the University of Edinburgh, CC BY 4.0; the others were made from public-domain LibriVox readings.

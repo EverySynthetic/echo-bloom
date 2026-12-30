@@ -42,7 +42,21 @@
     <input class="vault-search-input" id="forget-all-word" type="text" style="max-width:190px"
            placeholder="type: forget everything" autocomplete="off" oninput="forgetAllArm()">
     <button class="vault-search-btn vault-clear-btn" id="forget-all-btn" disabled onclick="forgetAll()">Forget everything</button>
-    <span class="onboard-status" id="manage-status"></span>
+    <button class="vault-search-btn vault-clear-btn" id="forget-chats-btn" onclick="chatsAsk()">Forget saved chats…</button>
+    <span class="onboard-status" id="manage-status" role="status"></span>
+  </div>
+
+  <!-- Saved chats are kept in a second place; this says what is there before anything goes -->
+  <div class="vault-controls" id="chats-panel" style="display:none; flex-direction:column; align-items:flex-start; gap:10px">
+    <div id="chats-what"></div>
+    <label><input type="checkbox" id="chats-own" onchange="chatsAsk()"> also what the AIs wrote for themselves (thoughts while away)</label>
+    <label><input type="checkbox" id="chats-erase" onchange="chatsSay()"> erase for good, keep no copy</label>
+    <div id="chats-copy"></div>
+    <div id="chats-left"></div>
+    <div style="display:flex; gap:10px">
+      <button class="vault-search-btn vault-clear-btn" id="chats-go" onclick="chatsForget()"></button>
+      <button class="vault-search-btn" onclick="chatsClose()">Cancel</button>
+    </div>
   </div>
 
   <!-- Ingest mode controls -->
@@ -430,6 +444,8 @@ function renderEntries(entries, isSemantic) {
 // Nothing is forgotten without a second, deliberate step. The count the person was shown is sent along,
 // and the store refuses if it has changed since.
 
+// The server says in plain words why it refused; show that, not "HTTP 409".
+function whyNot(e) { return (e && e.body && ebReason(e.body)) || (e && e.message); }
 function manageNote(t) { document.getElementById('manage-status').textContent = t || ''; }
 
 async function forgetOne(btn) {
@@ -478,7 +494,7 @@ async function forgetLayer() {
     manageNote(`Forgot ${r.deleted.toLocaleString()} memories.`);
     metaLoaded = false; document.getElementById('filter-layer').innerHTML = '<option value="">all layers</option>';
     await loadMeta(); resetAndLoad();
-  } catch (e) { manageNote(e.message || 'Nothing was forgotten.'); }
+  } catch (e) { manageNote(whyNot(e) || 'Nothing was forgotten.'); }
   fb.dataset.armed = '';
 }
 
@@ -492,11 +508,61 @@ async function forgetAll() {
   try {
     const r = await ebFetch('/api/memory/forget', {method: 'POST', headers: {'Content-Type': 'application/json'},
                             body: JSON.stringify({all: true, expect: n, confirm: true})});
-    manageNote(`Forgot ${r.deleted.toLocaleString()} memories.`);
+    manageNote(`Forgot ${r.deleted.toLocaleString()} memories. Saved chats are kept separately: use "Forget saved chats" for those.`);
     document.getElementById('forget-all-word').value = ''; forgetAllArm();
     metaLoaded = false; document.getElementById('filter-layer').innerHTML = '<option value="">all layers</option>';
     await loadMeta(); resetAndLoad();
-  } catch (e) { manageNote(e.message || 'Nothing was forgotten.'); }
+  } catch (e) { manageNote(whyNot(e) || 'Nothing was forgotten.'); }
+}
+
+// Saved chats: every exchange is also written to the AI's own file, so it can pick up where you left off.
+let chatsPlan = null;
+const say = (id, t) => { document.getElementById(id).textContent = t; };
+
+async function chatsAsk() {
+  const scope = document.getElementById('chats-own').checked ? 'all' : 'chats';
+  chatsPlan = null; document.getElementById('chats-go').disabled = true;
+  try {
+    const plan = await ebFetch('/api/memory/chats/count?scope=' + scope);
+    if (scope !== (document.getElementById('chats-own').checked ? 'all' : 'chats')) return;   // the box moved while we asked
+    chatsPlan = {...plan, scope};
+    document.getElementById('chats-panel').style.display = 'flex';
+    manageNote(''); chatsSay();
+  } catch (e) { manageNote(whyNot(e) || 'Could not look at the saved chats.'); }
+}
+
+function chatsSay() {
+  const p = chatsPlan; if (!p) return;
+  const erase = document.getElementById('chats-erase').checked, thing = p.scope === 'all' ? 'saved chats and thoughts' : 'saved chats';
+  const who = p.files.filter(f => f.rows).map(f => `${f.name}: ${f.rows.toLocaleString()}`).join(', ');
+  say('chats-what', p.count ? `${p.count.toLocaleString()} ${thing} on this computer (${who}).` : `There are no ${thing} to forget.`);
+  let copy = erase ? 'Nothing is kept. This cannot be undone.' : `A dated copy is kept first, in ${p.copies_folder}. Delete that folder yourself when you no longer want it.`;
+  if (p.earlier_copies) copy += ` ${p.earlier_copies} earlier cop${p.earlier_copies === 1 ? 'y is' : 'ies are'} still in ${p.copies_folder}; this does not remove ${p.earlier_copies === 1 ? 'it' : 'them'}.`;
+  say('chats-copy', p.count || p.earlier_copies ? copy : '');
+  say('chats-left', p.left_alone.length ? 'Left alone: ' + p.left_alone.map(x => `${x.name} (${x.why})`).join('; ') + '.' : '');
+  const go = document.getElementById('chats-go');
+  const here = ebChatCopies().length;                             // chats this browser still shows and sends along
+  if (!p.count && here) say('chats-what', `There are no ${thing} to forget, but this browser still holds an open chat.`);
+  go.disabled = !p.count && !here;
+  go.textContent = p.count ? (erase ? 'Erase ' : 'Forget ') + `${p.count.toLocaleString()} ${thing}` : 'Clear the open chat';
+}
+
+function chatsClose() {
+  document.getElementById('chats-panel').style.display = 'none';
+  document.getElementById('chats-own').checked = document.getElementById('chats-erase').checked = false; chatsPlan = null;
+}
+
+async function chatsForget() {
+  const p = chatsPlan; if (!p) return;
+  if (!p.count) { ebForgetChatCopies(); chatsClose(); manageNote('Cleared the open chat in this browser.'); return; }
+  document.getElementById('chats-go').disabled = true;
+  try {
+    const r = await ebFetch('/api/memory/chats/forget', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({scope: p.scope, expect: p.count, erase: document.getElementById('chats-erase').checked, confirm: true})});
+    ebForgetChatCopies(); chatsClose();
+    manageNote(`Forgot ${r.deleted.toLocaleString()}, and the open chats in this browser.` + (r.kept_copy ? ` A copy is in ${r.kept_copy}.` : '')
+               + ' If you also chat from a phone or another browser, clear the chat there too.');
+  } catch (e) { await chatsAsk(); manageNote(whyNot(e) || 'Nothing was forgotten.'); }
 }
 
 function toggleExpand(id, btn) {

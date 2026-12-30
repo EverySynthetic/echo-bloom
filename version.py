@@ -14,7 +14,7 @@ VERSION = "1.3.6.8"
 # without handing anyone a working recipe before every install has had a
 # chance to update.
 CHANGELOG = [
-    ("1.3.6.8", "you can always see, save and delete your AI's memories, with or without a license; new voices that are free to use in a paid product; a voice download that fails says so and leaves nothing half done; the one-line Windows install starts with every extra off"),
+    ("1.3.6.8", "typing on an AI's own page sends again; you can forget saved chats; you can always see, save and delete your AI's memories, with or without a license; new voices that are free to use in a paid product; a voice download that fails says so and leaves nothing half done; the one-line Windows install starts with every extra off"),
     ("1.3.6.7", 'the mic hears you again on new installs: a library it depends on changed in late September, and recordings failed with "Transcription failed"'),
     ("1.3.6.6", "memory: your AI now gets the memories that best match what you're talking about; before this, the search put the weakest matches first"),
     ("1.3.6.5", "Windows, Mac and Linux: Echo Bloom now answers on this computer only (reach it from your phone with the free Cloudflare link the installer offers; existing Mac and Linux installs stay as they are until you run the installer with --local-only); the installer sets up your Kin's voice properly and tells you if it can't; a blank \"update available\" bar no longer shows on a fresh install"),

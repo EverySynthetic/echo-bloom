@@ -51,6 +51,31 @@ window.ebCheck = function (resp, body) {
   return resp;
 };
 
+// The open chats this browser holds. Each page sends its copy along with the next message, so forgetting the saved chats
+// means forgetting these too. Only the turns themselves (always a list): that an AI ended a conversation is kept.
+window.ebChatCopies = function () {
+  const out = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k !== 'eb_room_history' && !k.startsWith('kin_chat_') && !k.startsWith('eb_home_')) continue;
+      try { const v = JSON.parse(localStorage.getItem(k)); if (Array.isArray(v) && v.length) out.push(k); } catch (e) {}
+    }
+  } catch (e) {}
+  return out;
+};
+window.ebForgetChatCopies = function () {
+  const keys = ebChatCopies();
+  keys.forEach(k => localStorage.removeItem(k));
+  try { localStorage.setItem('eb_chats_forgotten', String(Date.now())); } catch (e) {}     // tells the other open tabs
+  return keys.length;
+};
+window.addEventListener('storage', function (e) {
+  if (e.key === 'eb_chats_forgotten' && document.querySelector('#chat-log, #room-log, #home')) {
+    location.reload();
+  }
+});
+
 window.ebFetch = async function (url, opts) {
   const r = await fetch(url, opts);
   const ct = r.headers.get('content-type') || '';

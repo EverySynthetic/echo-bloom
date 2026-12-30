@@ -196,7 +196,10 @@ function clearHistory() {
 
 function restoreHistory() {
   const saved = loadHistory();
-  if (!saved.length) return;
+  if (!saved.length) {                                             // forgotten chats don't undo an ending
+    try { if (localStorage.getItem(HISTORY_KEY + '_ended') === '1') showEnded(0, true); } catch (e) {}
+    return;
+  }
   chatHistory = saved;
   const w = document.getElementById('chat-welcome-msg');
   if (w) w.remove();
@@ -288,6 +291,11 @@ async function sendMessage(e) {
 }
 
 // The AI ended this conversation (explicit abuse). One plain line; the person can start a new one.
+function setInputLocked(locked) {
+  document.getElementById('chat-input').disabled = locked;
+  document.getElementById('chat-send-btn').disabled = locked;
+}
+
 function showEnded(coolOff, restoring) {
   setInputLocked(true);
   try { localStorage.setItem(HISTORY_KEY + '_ended', '1'); } catch (e) {}
