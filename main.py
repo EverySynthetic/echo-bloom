@@ -2939,7 +2939,11 @@ def _thoughts_files() -> list:
         except OSError:
             continue
         key = (st.st_dev, st.st_ino)                      # one file, however its path is spelled
-        why = _ours(p) or ("" if n < known else "it belongs to no AI on your list")
+        # The list comes from names, never from what happens to be in a folder: an AI in these settings (or one
+        # these settings removed), at the one place the app writes for that name. Everything else is only named.
+        why = _ours(p) or ("" if n < known else "found, not in this setup")
+        if not why and p.parent.name != name.lower():
+            why = "it is kept under another name"
         row = {"name": name, "path": str(p), "ours": not why, "why": why}
         if key not in at:
             at[key] = len(out); out.append(row)

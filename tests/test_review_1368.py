@@ -93,10 +93,9 @@ class SecondStore(unittest.TestCase):
     def test_a_name_with_dots_cannot_send_the_copy_anywhere_else(self):
         victim = self.data / "precious.db"; make_db(victim, ROWS + ROWS)
         self._kin([{"name": "../../precious", "db": str(self.mine)}, {"name": "../x", "db": str(self.data / "kin" / ".." / "precious.db")}])
-        r = self._all(3); self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(count(victim), 6)
-        kept = Path(r.json()["kept_copy"])
-        self.assertEqual([p.parent for p in kept.iterdir()], [kept]); self.assertEqual(len(list(kept.iterdir())), 1)
+        r = self._all(0); self.assertEqual(r.status_code, 200, r.text)                    # such a name owns nothing
+        self.assertEqual((count(victim), count(self.mine)), (6, 3)); self.assertIsNone(r.json()["kept_copy"])
+        self.assertFalse((self.data / "forgotten").exists())
 
     def test_a_linked_kin_folder_reaches_nothing(self):
         away = Path(tempfile.mkdtemp(dir=Path.home())); make_db(away / "zed" / "thoughts.db", ROWS)
@@ -159,6 +158,14 @@ class SecondStore(unittest.TestCase):
         self.assertEqual(r["count"], 3); self.assertEqual(sorted(x["name"] for x in r["left_alone"]), ["Far", "eli", "stray"])
         self.assertEqual(self._all(3, True).status_code, 200)
         self.assertEqual((count(home), count(stray), count(self.mine)), (3, 3, 0))
+
+    def test_a_listed_ai_cannot_claim_another_names_folder(self):
+        eli = self.data / "kin" / "eli" / "thoughts.db"; make_db(eli, ROWS)
+        self._kin([{"name": "Ada", "db": str(eli)}, {"name": "Bo", "space": str(eli.parent)}])
+        r = self.c.get("/api/memory/chats/count?scope=all").json()
+        self.assertEqual(r["count"], 3); self.assertEqual([f["name"] for f in r["files"]], ["Ada"])
+        self.assertIn("it is kept under another name", [x["why"] for x in r["left_alone"]])
+        self.assertEqual(self._all(3, True).status_code, 200); self.assertEqual((count(eli), count(self.mine)), (3, 0))
 
     def test_erase_says_that_earlier_copies_remain(self):
         self.assertEqual(self._all(3).json()["earlier_copies"], 0)
