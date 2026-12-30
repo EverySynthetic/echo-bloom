@@ -13,7 +13,7 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 **Other accounts on the same computer can't reach your memories.** The memory server only answered programs on your own computer, but it had no login, so someone signed in to a different account on that computer could read, change or delete everything your AI remembers. It now answers only programs that hold a key, kept in a file only your account can open, and your AI sends nothing until the memory server has proved it is the real one. You don't need to do anything.
 
-- **If your memory lives on another computer** (you typed its address in setup): after updating that computer, copy its `~/.local/share/echo_bloom/store.key` to `~/.config/kin_app/store.key` on this one.
+- **If your memory lives on another computer** (you typed its address in setup): after updating that computer, copy its `~/.local/share/echo_bloom/store.key` to `~/.config/kin_app/store.key` on this one. Until that computer is updated and you've copied the key, this one uses it as before, without proof that it's the real one.
 - **Not checked on a real machine:** two accounts on Windows or on a Mac.
 
 ## 1.3.6.8

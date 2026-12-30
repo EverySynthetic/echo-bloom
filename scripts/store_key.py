@@ -9,7 +9,7 @@ How it works:
   - The memory server makes a key the first time it starts and keeps it in a file only this account can open:
     <data folder>/store.key. It then refuses every request that does not come from somebody who has it.
   - The key itself is NEVER sent. Before each request the program asks the server's "/" with a random word. The
-    server answers with a word of its own, new every time it starts, its port, and proof (an HMAC over them) that it has
+    server answers with a word of its own, new every time it starts, the address it was reached at, and proof (an HMAC over them) that it has
     the key. Without that proof nothing is sent at all. Only then does the program send its own proof. So another account that sits on the port while the memory
     server is down gets no key, no proof that works later, and no memories to read.
   - A program that is refused says so LOUDLY: an error in its log, and a note the app shows on its Memory page.
@@ -26,13 +26,16 @@ accounts; see the notes that ship with this change.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import http.client
+import ipaddress
 import json
 import logging
 import os
 import secrets
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -157,8 +160,8 @@ def _mac(key: str, *words: str) -> str:
     return hmac.new(key.encode(), "|".join(words).encode("utf-8", "replace"), hashlib.sha256).hexdigest()
 
 
-def server_proof(key: str, start: str, port: str, word: str) -> str:
-    return _mac(key, "server", start, port, word)
+def server_proof(key: str, start: str, at: str, word: str) -> str:
+    return _mac(key, "server", start, at, word)
 
 
 def client_proof(key: str, start: str) -> str:
@@ -169,13 +172,62 @@ def matches(sent: str | None, key: str, start: str) -> bool:
     return bool(sent) and hmac.compare_digest(sent.encode("utf-8", "replace"), client_proof(key, start).encode())
 
 
+def _addresses(host: str) -> list:
+    """Every address a host name or number stands for, as ipaddress objects; ::ffff:127.0.0.1 is 127.0.0.1."""
+    out = []
+    for *_, sa in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM):
+        ip = ipaddress.ip_address(sa[0].split("%")[0])
+        out.append(getattr(ip, "ipv4_mapped", None) or ip)
+    return out
+
+
+def _is_ours(ip) -> bool:
+    """Is this address on this computer? Asked of the computer, by taking it for a moment, never judged by its spelling."""
+    if ip.is_loopback or ip.is_unspecified:
+        return True
+    try:
+        with socket.socket(socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind((str(ip), 0))
+        return True
+    except OSError as e:
+        # Only a plain "that address is not mine" makes it another computer. Any other trouble counts as here: stay closed.
+        return e.errno not in (errno.EADDRNOTAVAIL, getattr(errno, "WSAEADDRNOTAVAIL", errno.EADDRNOTAVAIL))
+
+
+_seen: dict = {}
+
+
+def _where(host: str) -> tuple:
+    """(is it this computer, the one address to use for it or ""). Remembered for half a minute."""
+    host = (host or "").lower()
+    if host in ("localhost", "127.0.0.1"):
+        return True, "127.0.0.1"
+    t, got = _seen.get(host, (0.0, None))
+    if got and time.monotonic() - t < 30:
+        return got
+    try:
+        ips = _addresses(host)
+    except (OSError, ValueError, UnicodeError):
+        return True, ""                        # a name that stands for nothing: closed, and the connection will say it is down
+    ours = [ip for ip in ips if _is_ours(ip)]
+    if not ours:
+        got = (False, "")
+    elif len(ips) == 1 and not (ours[0].is_loopback or ours[0].is_unspecified):
+        got = (True, str(ours[0]))             # one address of this computer on the network: a server may listen there only
+    else:
+        got = (True, "127.0.0.1")
+    _seen[host] = (time.monotonic(), got)
+    return got
+
+
 def exact(url: str) -> str:
-    """The memory server listens on 127.0.0.1. "localhost" can also mean ::1, and another account could listen there and
-    pass our words on to the real one. So a program on this computer always goes to the address itself."""
+    """The same address, with a number instead of any name for this computer. A name can stand for several addresses
+    ("localhost" is also ::1), and another account could listen on the one our server does not use and pass our words on."""
     u = urlparse(url)
-    if (u.hostname or "").lower() not in ("localhost", "::1"):
+    here, ip = _where(u.hostname or "")
+    if not here or not ip:
         return url
-    return u._replace(netloc="127.0.0.1" + (f":{u.port}" if u.port else "")).geturl()
+    return u._replace(netloc=(f"[{ip}]" if ":" in ip else ip) + (f":{u.port}" if u.port else "")).geturl()
 
 
 def _base(url: str) -> str:
@@ -207,10 +259,10 @@ def headers(url: str, who: str = "") -> dict:
     except (ValueError, http.client.HTTPException):
         pass
     hello = hello if isinstance(hello, dict) else {}
-    start, proof, port = str(hello.get("start") or ""), str(hello.get("proof") or ""), str(hello.get("port") or "")
-    if start and (not here or port == str(urlparse(base).port or 80)):       # another server of ours, on another port, vouches for itself only
+    start, proof, at = str(hello.get("start") or ""), str(hello.get("proof") or ""), str(hello.get("at") or "")
+    if start and (not here or at == f"{urlparse(base).hostname}:{urlparse(base).port or 80}"):       # the server names the address it was reached at, so one of ours elsewhere vouches for itself only
         for k in keys:
-            if hmac.compare_digest(proof.encode("utf-8", "replace"), server_proof(k, start, port, word).encode()):
+            if hmac.compare_digest(proof.encode("utf-8", "replace"), server_proof(k, start, at, word).encode()):
                 _clear_refusal(who)
                 return {HEADER: client_proof(k, start)}
     if not here and not keys and not start:
@@ -222,8 +274,7 @@ def headers(url: str, who: str = "") -> dict:
 
 
 def _here(base: str) -> bool:
-    h = (urlparse(base).hostname or "").lower()
-    return h in ("localhost", "::1") or h.startswith("127.")
+    return _where(urlparse(base).hostname or "")[0]
 
 
 def _who(who: str = "") -> str:

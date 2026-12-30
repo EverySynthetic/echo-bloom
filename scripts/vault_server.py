@@ -428,8 +428,10 @@ def row_to_dict(row):
 @app.get("/")
 def health(request: Request, word: str = Query("", max_length=64)):
     if not store_key.matches(request.headers.get(store_key.HEADER), STORE_KEY, STORE_START):
-        return {"status": "ok", "locked": True, "start": STORE_START, "port": args.port,
-                "proof": store_key.server_proof(STORE_KEY, STORE_START, str(args.port), word)}
+        ip, port = (request.scope.get("server") or ("", ""))[:2]           # where this connection really came in, not the Host header
+        at = f"{str(ip).removeprefix('::ffff:')}:{port}"
+        return {"status": "ok", "locked": True, "start": STORE_START, "at": at,
+                "proof": store_key.server_proof(STORE_KEY, STORE_START, at, word)}
     with db() as conn:
         count = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
     return {"status": "ok", "memories": count, "db": str(DB_PATH)}

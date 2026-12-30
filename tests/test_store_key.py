@@ -72,7 +72,7 @@ class Case(unittest.TestCase):
 class Server(Case):
     def test_without_the_key_nothing_can_be_read_added_or_deleted(self):
         _, hello = self.start()
-        self.assertEqual(set(json.loads(hello)), {"status", "locked", "start", "port", "proof"})        # no count, no path
+        self.assertEqual(set(json.loads(hello)), {"status", "locked", "start", "at", "proof"})        # no count, no path
         self.assertEqual(K.post(self.url("/remember"), json={"content": "a secret", "author": "Ada", "layer": "chat"}, timeout=9).status_code, 200)
         import ast
         src = (SCRIPTS / "vault_server.py").read_text()
@@ -134,7 +134,7 @@ class Server(Case):
             def do_GET(self):
                 b = urllib.request.urlopen(f"http://127.0.0.1:{real}{self.path}", timeout=5).read()
                 if Relay.lie:
-                    d = json.loads(b); d["port"] = self.server.server_address[1]; b = json.dumps(d).encode()
+                    d = json.loads(b); d["at"] = "127.0.0.1:%d" % self.server.server_address[1]; b = json.dumps(d).encode()
                 self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
             def log_message(self, *a): pass
         s = http.server.HTTPServer(("127.0.0.1", self.p), Relay); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown)
@@ -170,6 +170,30 @@ class Impostor(Case):
         for a, b in (("http://localhost:8765", "http://127.0.0.1:8765"), ("http://[::1]:8765/x?y=1", "http://127.0.0.1:8765/x?y=1"),
                      ("http://LOCALHOST", "http://127.0.0.1"), ("http://192.0.2.4:8765", "http://192.0.2.4:8765")):
             self.assertEqual(K.exact(a), b)
+
+    def test_however_this_computer_is_written_it_is_this_computer(self):
+        """Sonnet, 2026-12-30: written another way it counted as "another computer without a key", and the memory went out."""
+        me = [socket.gethostname(), "0.0.0.0", "[::]", "localhost.", "[::ffff:127.0.0.1]", "2130706433", "0x7f.1", "127.1", "127.9.9.9", "no-such-name.invalid", ""]
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect(("192.0.2.1", 9)); me.append(s.getsockname()[0])                     # its address on the network; no packet is sent
+            except OSError:
+                pass
+        for h in me:
+            self.assertTrue(K._here(K._base(K.exact(f"http://{h}:8765"))), h)
+            with mock.patch.object(K, "_open", side_effect=urllib.error.HTTPError("x", 404, "x", {}, None)):
+                with self.assertRaises(K.StoreRefused, msg=h):
+                    K.headers(f"http://{h}:8765")
+        for h in ("192.0.2.4", "[2001:db8::1]"):
+            self.assertFalse(K._here(f"http://{h}:8765"), h)
+        with mock.patch.object(K.socket.socket, "bind", side_effect=OSError(13, "no")):         # in doubt: here
+            K._seen.clear(); self.assertTrue(K._here("http://192.0.2.4:8765"))
+        K._seen.clear()
+
+    def test_the_servers_other_names_still_work(self):
+        self.start()
+        for h in ("localhost", "localhost.", "0.0.0.0", "[::1]", "127.1"):
+            self.assertEqual(K.get(f"http://{h}:{self.p}/count", timeout=9).status_code, 200, h)
 
 
 class KeyFile(Case):
