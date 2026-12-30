@@ -150,10 +150,8 @@ class AppRoutes(VaultCase):
         import main
         from fastapi.testclient import TestClient
         self.main = main
-        prior = main.app.dependency_overrides.get(main.require_auth)
-        main.app.dependency_overrides[main.require_auth] = lambda: True
-        self.addCleanup(lambda: (main.app.dependency_overrides.pop(main.require_auth, None) if prior is None
-                                 else main.app.dependency_overrides.__setitem__(main.require_auth, prior)))
+        o = mock.patch.dict(main.app.dependency_overrides, {main.require_auth: lambda: True, main.require_auth_only: lambda: True})
+        o.start(); self.addCleanup(o.stop)
         p = mock.patch.object(main, "_vault_url", lambda: f"http://127.0.0.1:{self.port}"); p.start(); self.addCleanup(p.stop)
         return TestClient(main.app, raise_server_exceptions=False)
 
@@ -200,17 +198,17 @@ class AppRoutes(VaultCase):
     def test_routes_need_the_login(self):
         import main
         from fastapi.testclient import TestClient
-        prior = main.app.dependency_overrides.pop(main.require_auth, None)
+        prior = {d: main.app.dependency_overrides.pop(d) for d in (main.require_auth, main.require_auth_only)
+                 if d in main.app.dependency_overrides}
         pv = mock.patch.object(main, "_vault_url", lambda: f"http://127.0.0.1:{self.port}"); pv.start(); self.addCleanup(pv.stop)   # a live store, so only the login can stop these
         try:
             c = TestClient(main.app, raise_server_exceptions=False, follow_redirects=False)
-            for resp in (c.get("/api/memory/export"), c.delete("/api/memory/1"), c.get("/memory"),
+            for resp in (c.get("/api/vault"), c.get("/vault"), c.get("/api/memory/export"), c.delete("/api/memory/1"), c.get("/memory"),
                          c.post("/api/memory/forget", json={"all": True, "expect": 9, "confirm": True})):
                 self.assertNotEqual(resp.status_code, 200)
             self.assertEqual(call(self.port, "GET", "/count")[1]["count"], 9)
         finally:
-            if prior is not None:
-                main.app.dependency_overrides[main.require_auth] = prior
+            main.app.dependency_overrides.update(prior)
 
     def test_a_store_that_is_down_changes_nothing_and_says_so(self):
         c = self.client()

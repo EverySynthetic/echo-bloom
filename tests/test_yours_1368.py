@@ -27,6 +27,9 @@ class Locked(unittest.TestCase):
                   mock.patch.object(main.lic, "get_status", lambda: {"state": state, "reason": "x"})):
             p.start()
             self.addCleanup(p.stop)
+        p = mock.patch.dict(main.app.dependency_overrides, clear=True)      # other tests stand in for the login
+        p.start()
+        self.addCleanup(p.stop)
         return TestClient(main.app, follow_redirects=False)
 
     MINE = (("GET", "/memory"), ("GET", "/api/memory/export"), ("DELETE", "/api/memory/1"), ("POST", "/api/memory/forget"),
