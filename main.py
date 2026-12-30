@@ -2854,7 +2854,19 @@ def _app_data_dir() -> Path:
     return Path(d) if d else Path.home() / ".local/share/echo_bloom"
 
 
-_KIN_FOLDER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}")
+def _kin_dirs() -> list:
+    """The app's own kin folders. Chats are written under the home default even when ECHO_BLOOM_DATA_DIR is set
+    (cluster._record_conversation), so both count as the app's own."""
+    out = []
+    for d in (_app_data_dir() / "kin", Path.home() / ".local/share/echo_bloom" / "kin"):
+        if d not in out:
+            out.append(d)
+    return out
+
+
+def _plain_folder_name(n: str) -> bool:
+    """One folder name in any alphabet ("Zoë", "O'Brien"): no separators, not hidden, no control characters."""
+    return bool(n) and len(n) <= 255 and not n.startswith(".") and "/" not in n and "\\" not in n and all(ord(c) >= 32 and ord(c) != 127 for c in n)
 
 
 def _ours(p: Path) -> str:
@@ -2864,15 +2876,17 @@ def _ours(p: Path) -> str:
     level (the file, its folder, kin, or the data folder's kin), a second hard link to the same file from
     somewhere else, and other databases that merely sit under kin/.
     """
-    kin_dir = _app_data_dir() / "kin"
     if not p.is_absolute() or ".." in p.parts:
         return "its place is not written as a plain full path"
-    if p.name != "thoughts.db" or p.parent.parent != kin_dir or not _KIN_FOLDER_NAME.fullmatch(p.parent.name):
+    kin_dir = p.parent.parent
+    if p.name != "thoughts.db" or kin_dir not in _kin_dirs():
         return "it is kept outside this app's own folder"
+    if not _plain_folder_name(p.parent.name):
+        return "its folder name can't be used safely"
     try:
         if kin_dir.is_symlink() or p.parent.is_symlink() or p.is_symlink():
             return "it is a link to somewhere else"
-        if kin_dir.resolve() != _app_data_dir().resolve() / "kin" or p.resolve() != kin_dir.resolve() / p.parent.name / "thoughts.db":
+        if kin_dir.resolve() != kin_dir.parent.resolve() / "kin" or p.resolve() != kin_dir.resolve() / p.parent.name / "thoughts.db":
             return "it is a link to somewhere else"
         st = os.lstat(p)
     except OSError:
@@ -2891,7 +2905,6 @@ def _thoughts_files() -> list:
     place, the same for AIs taken off the list (their record is kept), and every folder under kin/.
     """
     found = []                                            # (name, path)
-    kin_dir = _app_data_dir() / "kin"
     listed = [k for k in (cl.KIN or []) if isinstance(k, dict) and k.get("name")]
     try:
         saved = json.loads(Path(cl.CONFIG_PATH).read_text(encoding="utf-8"))
@@ -2905,14 +2918,16 @@ def _thoughts_files() -> list:
             found.append((name, Path(os.path.expandvars(os.path.expanduser(str(k["db"]))))))
         if k.get("space"):
             found.append((name, Path(os.path.expandvars(os.path.expanduser(str(k["space"])))) / "thoughts.db"))
-        found.append((name, kin_dir / name.lower() / "thoughts.db"))
-    try:
-        if not kin_dir.is_symlink():
-            for d in sorted(kin_dir.iterdir()):
-                found.append((d.name, d / "thoughts.db"))
-    except OSError:
-        pass
-    out, seen = [], set()
+        for kin_dir in _kin_dirs():
+            found.append((name, kin_dir / name.lower() / "thoughts.db"))
+    for kin_dir in _kin_dirs():
+        try:
+            if not kin_dir.is_symlink():
+                for d in sorted(kin_dir.iterdir()):
+                    found.append((d.name, d / "thoughts.db"))
+        except OSError:
+            pass
+    out, at = [], {}
     for name, p in found:
         try:
             if not p.is_file():
@@ -2921,12 +2936,21 @@ def _thoughts_files() -> list:
         except OSError:
             continue
         key = (st.st_dev, st.st_ino)                      # one file, however its path is spelled
-        if key in seen:
-            continue
-        seen.add(key)
         why = _ours(p)
-        out.append({"name": name, "path": str(p), "ours": not why, "why": why})
+        row = {"name": name, "path": str(p), "ours": not why, "why": why}
+        if key not in at:
+            at[key] = len(out); out.append(row)
+        elif why == "" and not out[at[key]]["ours"]:      # the plain spelling wins over a roundabout one
+            row["name"] = out[at[key]]["name"]; out[at[key]] = row
     return out
+
+
+def _earlier_copies() -> int:
+    """How many dated copies from earlier forgets still sit under forgotten/. They hold the old text."""
+    try:
+        return sum(1 for d in (_app_data_dir() / "forgotten").iterdir() if d.is_dir())
+    except OSError:
+        return 0
 
 
 _THOUGHT_SCOPES = {"chats": " WHERE mode = 'conversation'", "all": ""}
@@ -2950,7 +2974,8 @@ def _thoughts_plan(scope: str) -> dict:
             if conn is not None:
                 conn.close()
         files.append({"name": f["name"], "path": f["path"], "rows": n})
-    return {"count": sum(x["rows"] for x in files), "files": files, "left_alone": left}
+    return {"count": sum(x["rows"] for x in files), "files": files, "left_alone": left,
+            "earlier_copies": _earlier_copies(), "copies_folder": str(_app_data_dir() / "forgotten")}
 
 
 def _thoughts_rows(only_chats: bool) -> list:
@@ -3032,7 +3057,9 @@ def _thoughts_forget(scope: str, plan: dict, erase: bool) -> dict:
                 pass
             conn.close()
     return {"deleted": sum(x["rows"] for x in done), "files": done, "left_alone": plan["left_alone"],
-            "kept_copy": str(keep_dir) if keep_dir else None}
+            "kept_copy": str(keep_dir) if keep_dir else None,
+            # "erase for good" does not reach copies kept by earlier forgets; say so instead of implying it did
+            "earlier_copies": _earlier_copies() - (1 if keep_dir else 0), "copies_folder": plan.get("copies_folder")}
 
 
 def _scope_of(value) -> str:
@@ -3045,7 +3072,7 @@ def _scope_of(value) -> str:
 async def api_memory_chats_count(scope: str = "chats", _=Depends(require_auth_only)):
     plan = await asyncio.to_thread(_thoughts_plan, _scope_of(scope))
     return {"count": plan["count"], "files": [{"name": f["name"], "rows": f["rows"]} for f in plan["files"]],
-            "left_alone": plan["left_alone"]}
+            "left_alone": plan["left_alone"], "earlier_copies": plan["earlier_copies"], "copies_folder": plan["copies_folder"]}
 
 
 @app.post("/api/memory/chats/forget")

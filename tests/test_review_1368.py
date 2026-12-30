@@ -131,6 +131,36 @@ class SecondStore(unittest.TestCase):
         self.assertEqual(sorted(f["name"] for f in r["files"]), ["Ada", "gone"]); self.assertEqual(r["count"], 6)
         self.assertEqual(sorted(x["name"] for x in r["left_alone"]), ["Old", "Roam"])
 
+    # ── Sonnet's second round (SONNET_BREAK_c521d6b.md) ──
+    def test_names_in_any_alphabet_can_be_forgotten(self):
+        for n in ("zoë", "o'brien", "josé"):
+            make_db(self.data / "kin" / n / "thoughts.db", ROWS)
+        make_db(self.data / "kin" / ".hidden" / "thoughts.db", ROWS)
+        self._kin([{"name": "Zoë"}, {"name": "O'Brien"}, {"name": "José"}])
+        r = self.c.get("/api/memory/chats/count?scope=all").json()
+        self.assertEqual(r["count"], 12); self.assertEqual([x["name"] for x in r["left_alone"]], [".hidden", "Far"][:len(r["left_alone"])])
+        self.assertEqual(self._all(12, True).status_code, 200)
+        self.assertEqual(count(self.data / "kin" / "zoë" / "thoughts.db"), 0); self.assertEqual(count(self.data / "kin" / ".hidden" / "thoughts.db"), 3)
+
+    def test_chats_written_under_the_home_default_are_found_when_the_data_folder_is_set(self):
+        home = Path.home() / ".local/share/echo_bloom/kin/hal/thoughts.db"; make_db(home, ROWS)
+        self.addCleanup(home.unlink)
+        self._kin([{"name": "Hal"}])
+        r = self.c.get("/api/memory/chats/count?scope=all").json()
+        self.assertIn({"name": "Hal", "rows": 3}, r["files"])
+        self.assertEqual(self._all(r["count"], True).status_code, 200); self.assertEqual(count(home), 0)
+
+    def test_erase_says_that_earlier_copies_remain(self):
+        self.assertEqual(self._all(3).json()["earlier_copies"], 0)
+        make_db(self.data / "kin" / "bo" / "thoughts.db", ROWS)
+        self.assertEqual(self.c.get("/api/memory/chats/count?scope=all").json()["earlier_copies"], 1)
+        r = self._all(3, True).json(); self.assertEqual(r["earlier_copies"], 1); self.assertIsNone(r["kept_copy"])
+
+    def test_a_roundabout_spelling_does_not_hide_the_plain_one(self):
+        link = Path(tempfile.mkdtemp(dir=Path.home())) / "ln"; os.symlink(self.data, link)
+        self._kin([{"name": "Ada", "db": str(link / "kin" / "ada" / "thoughts.db")}])
+        self.assertEqual(self._all(3, True).status_code, 200); self.assertEqual(count(self.mine), 0)
+
     def test_a_copy_is_never_written_over_an_earlier_one(self):
         a = self._all(3).json()["kept_copy"]
         make_db(self.data / "kin" / "bo" / "thoughts.db", ROWS)
