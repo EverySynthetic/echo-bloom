@@ -1,7 +1,7 @@
 """A stock install's voice is Piper, not espeak.
 
 The installer puts piper-tts in as a pip package (often only runnable as
-`python -m piper`) and a voice in ~/piper (en_US-lessac-medium). Talk's
+`python -m piper`) and a voice in ~/piper (en_US-kristin-medium). Talk's
 synthesis (talk_media.synthesize_wav) knows a companion host and a few fixed
 binary paths, and Don's own voice names; on a customer's machine it finds
 none of them. When the server line's /api/tts met the public line in 1.3.6,
@@ -43,7 +43,7 @@ class StockInstallSpeaksWithPiper(unittest.TestCase):
         tmp = Path(self._tmp.name)
         self.piper = tmp / "fake_piper.py"
         self.piper.write_text(_FAKE_PIPER)
-        self.voice = tmp / "en_US-lessac-medium.onnx"
+        self.voice = tmp / "en_US-kristin-medium.onnx"
         self.voice.write_bytes(b"onnx")
         self._patches = [
             # Nothing of Don's: no companion host, no fixed piper binary.

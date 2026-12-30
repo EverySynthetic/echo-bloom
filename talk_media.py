@@ -58,8 +58,8 @@ SPEAKERS = {
 
 # A real, downloadable voice (main.py's PIPER_VOICE_CATALOGUE) so a
 # Kin nobody's configured yet still gets a shot at real piper audio
-# instead of going straight to espeak.
-_GENERIC_VOICE = "en_US-lessac-high.onnx"
+# instead of going straight to espeak. The one the installers fetch.
+_GENERIC_VOICE = "en_US-kristin-medium.onnx"
 VOICE_NAME_RE = re.compile(r"[A-Za-z0-9_.-]+\.onnx")
 
 # Local lookup only so tests and leftover callers can resolve a filename.

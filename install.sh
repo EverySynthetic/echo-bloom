@@ -1630,13 +1630,13 @@ install_voice() {
         return 0
     fi
     info "Downloading a voice (about 60MB)..."
-    if python3 -m piper.download_voices en_US-lessac-medium \
+    if python3 -m piper.download_voices en_US-kristin-medium \
             --data-dir "$voice_dir" >/dev/null 2>&1; then
-        ok "Voice installed: en_US-lessac-medium"
+        ok "Voice installed: en_US-kristin-medium"
     else
         warn "Could not download a voice — speech output will be unavailable."
         echo "  Add one later from the voice dropdown in the app, or run:"
-        echo "    python3 -m piper.download_voices en_US-lessac-medium --data-dir $voice_dir"
+        echo "    python3 -m piper.download_voices en_US-kristin-medium --data-dir $voice_dir"
     fi
     return 0
 }

@@ -54,7 +54,7 @@ $r = Install-EbVoice -Python 'python' -VoiceDir $VoiceDir -Say {{ param($m) [voi
     # Stub behaviour, in pieces so a test can swap one: the engine check, certifi, the download.
     IMPORT_OK = "if ($A -like '*import onnxruntime*') { [pscustomobject]@{Exit=0;Output=''} } "
     CERT_OK = "elseif ($A -like '*certifi*') { [pscustomobject]@{Exit=0;Output=\"%s`r`n\"} } " % BUNDLE
-    DL_OK = ("elseif ($A -like '*piper.download_voices*') { Set-Content (Join-Path $VoiceDir 'en_US-lessac-medium.onnx') 'x'; "
+    DL_OK = ("elseif ($A -like '*piper.download_voices*') { Set-Content (Join-Path $VoiceDir 'en_US-kristin-medium.onnx') 'x'; "
              "[pscustomobject]@{Exit=0;Output='Downloaded'} } ")
     ELSE = "else { [pscustomobject]@{Exit=99;Output='unexpected'} }"
     OK = IMPORT_OK + CERT_OK + DL_OK + ELSE
@@ -71,7 +71,7 @@ $r = Install-EbVoice -Python 'python' -VoiceDir $VoiceDir -Say {{ param($m) [voi
         dl = [c for c in calls if "piper.download_voices" in c["Args"]]
         self.assertEqual(len(dl), 1)
         self.assertEqual(dl[0]["Env"].get("SSL_CERT_FILE"), BUNDLE)
-        self.assertIn("en_US-lessac-medium", dl[0]["Args"])
+        self.assertIn("en_US-kristin-medium", dl[0]["Args"])
 
     def test_engine_that_will_not_load_gets_the_runtime_first_then_the_download(self):
         pre = "$script:Loads = 0"
@@ -108,14 +108,14 @@ $r = Install-EbVoice -Python 'python' -VoiceDir $VoiceDir -Say {{ param($m) [voi
         self.assertFalse([c for c in calls if "download_voices" in c["Args"]])
 
     def test_failed_download_is_a_warning_not_a_pass(self):
-        behave = self.OK.replace("Set-Content (Join-Path $VoiceDir 'en_US-lessac-medium.onnx') 'x'; [pscustomobject]@{Exit=0;Output='Downloaded'}",
+        behave = self.OK.replace("Set-Content (Join-Path $VoiceDir 'en_US-kristin-medium.onnx') 'x'; [pscustomobject]@{Exit=0;Output='Downloaded'}",
                                  "[pscustomobject]@{Exit=1;Output='CERTIFICATE_VERIFY_FAILED'}")
         out, _ = self.run_ps(behave)
         self.assertEqual(out["State"], "warn"); self.assertIn("text only", out["Detail"])
         self.assertTrue(any("CERTIFICATE_VERIFY_FAILED" in l for l in out["Log"]), "the reason must reach the install log")
 
     def test_exit_zero_without_a_file_is_still_a_warning(self):
-        behave = self.OK.replace("Set-Content (Join-Path $VoiceDir 'en_US-lessac-medium.onnx') 'x'; ", "")
+        behave = self.OK.replace("Set-Content (Join-Path $VoiceDir 'en_US-kristin-medium.onnx') 'x'; ", "")
         out, _ = self.run_ps(behave)
         self.assertEqual(out["State"], "warn")
 

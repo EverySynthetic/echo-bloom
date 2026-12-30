@@ -1563,7 +1563,7 @@ _NEWS_SPEAKERS = {
 
 
 def _voice_label(path: str) -> str:
-    """en_US-lessac-medium → Lessac Medium"""
+    """en_US-kristin-medium → Kristin Medium"""
     stem  = Path(path).stem
     parts = stem.split("-")
     if len(parts) >= 3:
@@ -3918,38 +3918,41 @@ def _sanitize_kin_name(name: str) -> str:
 
 _HF_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0"
 
+# Echo is sold, so only voices whose recordings allow that: read "License" in each voice's MODEL_CARD before adding one.
+# Kristin, John and Cori: public domain (LibriVox). Alba: CC BY 4.0 (University of Edinburgh, 10283/3270).
+# Left out on purpose: Lessac (research only) and Ryan (CC BY-NC-SA).
 PIPER_VOICE_CATALOGUE = [
     {
-        "id":    "en_US-ryan-high",
-        "label": "Ryan — Male, US, high quality",
-        "size":  "~63 MB",
+        "id":    "en_US-kristin-medium",
+        "label": "Kristin — Female, US, medium quality",
+        "size":  "~64 MB",
         "files": [
-            f"{_HF_BASE}/en/en_US/ryan/high/en_US-ryan-high.onnx",
-            f"{_HF_BASE}/en/en_US/ryan/high/en_US-ryan-high.onnx.json",
+            f"{_HF_BASE}/en/en_US/kristin/medium/en_US-kristin-medium.onnx",
+            f"{_HF_BASE}/en/en_US/kristin/medium/en_US-kristin-medium.onnx.json",
         ],
     },
     {
-        "id":    "en_US-ryan-low",
-        "label": "Ryan — Male, US, low quality (fast)",
-        "size":  "~5 MB",
+        "id":    "en_US-john-medium",
+        "label": "John — Male, US, medium quality",
+        "size":  "~64 MB",
         "files": [
-            f"{_HF_BASE}/en/en_US/ryan/low/en_US-ryan-low.onnx",
-            f"{_HF_BASE}/en/en_US/ryan/low/en_US-ryan-low.onnx.json",
+            f"{_HF_BASE}/en/en_US/john/medium/en_US-john-medium.onnx",
+            f"{_HF_BASE}/en/en_US/john/medium/en_US-john-medium.onnx.json",
         ],
     },
     {
-        "id":    "en_US-lessac-high",
-        "label": "Lessac — Female, US, high quality",
-        "size":  "~63 MB",
+        "id":    "en_GB-cori-high",
+        "label": "Cori — Female, British, high quality",
+        "size":  "~114 MB",
         "files": [
-            f"{_HF_BASE}/en/en_US/lessac/high/en_US-lessac-high.onnx",
-            f"{_HF_BASE}/en/en_US/lessac/high/en_US-lessac-high.onnx.json",
+            f"{_HF_BASE}/en/en_GB/cori/high/en_GB-cori-high.onnx",
+            f"{_HF_BASE}/en/en_GB/cori/high/en_GB-cori-high.onnx.json",
         ],
     },
     {
         "id":    "en_GB-alba-medium",
         "label": "Alba — Female, British, medium quality",
-        "size":  "~30 MB",
+        "size":  "~63 MB",
         "files": [
             f"{_HF_BASE}/en/en_GB/alba/medium/en_GB-alba-medium.onnx",
             f"{_HF_BASE}/en/en_GB/alba/medium/en_GB-alba-medium.onnx.json",

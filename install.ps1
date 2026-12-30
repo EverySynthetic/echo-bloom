@@ -514,7 +514,7 @@ function Install-EbVoice {
     else { [void]$log.Add('voice: certifi bundle not found; downloading with the system certificates') }
 
     & $Say 'Downloading a voice (about 60MB)...'
-    $dl = Invoke-EbNative $Python @('-m', 'piper.download_voices', 'en_US-lessac-medium', '--data-dir', $VoiceDir) $envVars
+    $dl = Invoke-EbNative $Python @('-m', 'piper.download_voices', 'en_US-kristin-medium', '--data-dir', $VoiceDir) $envVars
     [void]$log.Add("voice: download exit=$($dl.Exit)")
     if ($dl.Exit -ne 0 -or -not (Test-EbVoiceFile $VoiceDir)) {
         [void]$log.Add("voice: download output: $(([string]$dl.Output).Trim())")
