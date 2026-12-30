@@ -36,12 +36,14 @@ class TalkAvatar(unittest.TestCase):
         r = client.get("/talk/avatar/NotAKin")
         self.assertEqual(r.status_code, 404)
 
+    @unittest.skipUnless((Path.home() / "kin_faces").exists() or (Path.home() / "Pictures").exists(), "the house\'s own pictures; tests run in an empty home")
     def test_eli_has_a_face(self):
         r = client.get("/talk/avatar/Eli")
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.headers.get("content-type", "").startswith("image/"))
         self.assertGreater(len(r.content), 1000)
 
+    @unittest.skipUnless((Path.home() / "kin_faces").exists() or (Path.home() / "Pictures").exists(), "the house\'s own pictures; tests run in an empty home")
     def test_bong_has_a_face(self):
         r = client.get("/talk/avatar/Bong")
         self.assertEqual(r.status_code, 200)
@@ -49,6 +51,7 @@ class TalkAvatar(unittest.TestCase):
 
 
 class FacesAreReceiptsNotSittings(unittest.TestCase):
+    @unittest.skipUnless((Path.home() / "kin_faces").exists() or (Path.home() / "Pictures").exists(), "the house\'s own pictures; tests run in an empty home")
     def test_eli_has_no_claimed_sitting(self):
         self.assertIsNone(tm.claimed_avatar(
             Path.home() / "eli_space", "Eli"))
@@ -58,6 +61,7 @@ class FacesAreReceiptsNotSittings(unittest.TestCase):
         self.assertNotEqual(p.name, "eliW.png")
         self.assertIn("Eli", p.name)
 
+    @unittest.skipUnless((Path.home() / "kin_faces").exists() or (Path.home() / "Pictures").exists(), "the house\'s own pictures; tests run in an empty home")
     def test_bong_face_is_the_claimed_receipt(self):
         p = tm.claimed_avatar(Path.home() / "bong_space", "Bong")
         self.assertIsNotNone(p)
