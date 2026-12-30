@@ -471,8 +471,14 @@ app.add_middleware(SecurityHeadersMiddleware)
 
 # ── Auth helpers ───────────────────────────────────────────────────────────────
 
+def _asked_path(request: Request) -> str:
+    """The path that was really asked for. request.url is put together from the Host header, so a Host of
+    "x/license?" made every address look like the license page (Sonnet, 2026-12-30)."""
+    return str(request.scope.get("path") or "")
+
+
 def _is_api(request: Request) -> bool:
-    return str(request.url.path).startswith("/api/")
+    return _asked_path(request).startswith("/api/")
 
 
 def require_auth(request: Request):
@@ -482,7 +488,7 @@ def require_auth(request: Request):
             raise HTTPException(status_code=401, detail="not authenticated")
         raise HTTPException(status_code=303, headers={"Location": "/login"})
     # License gate — skip for /license routes (handled separately)
-    if not str(request.url.path).startswith("/license"):
+    if not _asked_path(request).startswith("/license"):
         status = lic.get_status()
         # Single source of truth: the states that lock the UI and the states
         # that stop the background services must never disagree about whether

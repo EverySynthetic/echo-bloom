@@ -68,7 +68,7 @@ class Page(unittest.TestCase):
         self.assertEqual(len(list((self.data / "forgotten").glob("*/*.db"))), 1)
         self.assertFalse({"kin_chat_Ada", "eb_home_Ada", "eb_room_history"} & self.keys(mem))
         self.assertIn("eb_theme", self.keys(mem))
-        chat.wait_for_function("!document.body.innerText.includes('4471')", timeout=8000)      # the other tab lets go too
+        chat.wait_for_function("document.body && !document.body.innerText.includes('4471')", timeout=8000)      # the other tab lets go too
         self.assertEqual(self.errors, [])
 
     def test_erase_and_thoughts_and_cancel(self):

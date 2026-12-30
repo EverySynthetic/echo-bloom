@@ -21,6 +21,8 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 **Your memories are yours, license or not.** When a trial ended, or a key couldn't be checked, Echo Bloom locked everything, including seeing, exporting and deleting what your AI remembers. Those now always work once you're signed in. The license page links to them.
 
+**The license check looks at the page you asked for.** A hand-made request from someone already signed in could skip it. The login itself was not affected.
+
 **New voices.** The voice we installed (Lessac) and one we offered (Ryan) were made from recordings whose terms don't allow commercial use, so they don't belong in a paid product. New installs get Kristin. The picker offers Kristin, John, Cori and Alba. A voice you already have stays where it is. Alba is by the University of Edinburgh, CC BY 4.0; the others were made from public-domain LibriVox readings.
 
 **A failed voice download says so.** It used to say "Done! Voice ready." even when nothing arrived.
