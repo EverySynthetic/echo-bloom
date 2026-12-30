@@ -687,6 +687,20 @@ _SOURCE_WEIGHT = {
 }
 
 
+def _author_is(col: str) -> str:
+    """SQL for "this memory is that AI's": the name itself, or one whole name in a joint memory ("Eli+Coda").
+
+    It was `author LIKE %name%`, so "Sam" was also handed Samantha's memories, and "Al" everyone's with
+    those letters in their name. Whole names only, any letter case.
+    """
+    joint = f"replace(replace(lower({col}), ' +', '+'), '+ ', '+')"      # "Eli + Coda" and "Eli+Coda"; a space inside a name stays
+    return f"(lower({col}) = lower(?) OR instr('+' || {joint} || '+', '+' || lower(trim(?)) || '+') > 0)"
+
+
+def _author_params(author: str) -> list:
+    return [author, author]
+
+
 @app.get("/recall-ranked")
 def recall_ranked(
     query: str = Query(..., min_length=1),
@@ -708,8 +722,8 @@ def recall_ranked(
         # Exact match OR the author field naming this author among others
         # (e.g. "Eli+Coda" for a joint memory) — a shared exchange should
         # still surface for either participant.
-        filters.append("(m.author = ? OR m.author LIKE ?)")
-        params.extend([author, f"%{author}%"])
+        filters.append(_author_is("m.author"))
+        params.extend(_author_params(author))
     if not include_wander:
         filters.append("m.source != 'wandered'")
     filters.append("COALESCE(m.salience, 0.5) >= ?")
@@ -756,11 +770,11 @@ def recall_tiered(author: str, tier: str = "anchor", limit: int = Query(8, le=50
     with db() as conn:
         rows = conn.execute(
             """SELECT * FROM memories
-               WHERE tier = ? AND (author = ? OR author LIKE ?)
+               WHERE tier = ? AND """ + _author_is("author") + """
                  AND superseded_by IS NULL
                ORDER BY COALESCE(salience, 0.5) DESC, id DESC
                LIMIT ?""",
-            (tier, author, f"%{author}%", limit),
+            (tier, *_author_params(author), limit),
         ).fetchall()
     return [row_to_dict(r) for r in rows]
 

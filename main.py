@@ -7,6 +7,7 @@ Setup: python setup.py  (first run only)
 
 import os
 import re
+import stat
 import sys
 import glob
 import json
@@ -2836,6 +2837,272 @@ def _vault_down() -> HTTPException:
     return HTTPException(502, "The memory store is not running, so nothing was changed.")
 
 
+# ── The second place things are kept: each AI's own thoughts.db ───────────────
+# Every chat exchange, and what an AI thought while away, is written there (cluster._record_conversation).
+# The Memory page, export and forget reached only the memory store, so after "forget everything" the last
+# exchanges were still handed to the AI at the next chat.
+#
+# This code deletes, so it is narrow on purpose (2026-12-30: an earlier form of it, run by a test with a
+# developer's own settings, emptied six real files that lived outside the app's folder):
+#   - it only ever touches <data folder>/kin/<name>/thoughts.db. A file anywhere else is named and left alone;
+#   - it says which files and how many rows BEFORE anything is removed, and the caller must send that count back;
+#   - it keeps a dated copy of each file first, and checks the copy, unless the person chose "erase for good";
+#   - nothing calls it except the two routes below. "Forget everything" on the memory store does not.
+
+def _app_data_dir() -> Path:
+    d = os.environ.get("ECHO_BLOOM_DATA_DIR", "").strip()
+    return Path(d) if d else Path.home() / ".local/share/echo_bloom"
+
+
+def _kin_dirs() -> list:
+    """The app's own kin folders. Chats are written under the home default even when ECHO_BLOOM_DATA_DIR is set
+    (cluster._record_conversation), so both count as the app's own."""
+    out = []
+    for d in (_app_data_dir() / "kin", Path.home() / ".local/share/echo_bloom" / "kin"):
+        if d not in out:
+            out.append(d)
+    return out
+
+
+def _plain_folder_name(n: str) -> bool:
+    """One folder name in any alphabet ("Zoë", "O'Brien"): no separators, not hidden, no control characters."""
+    return bool(n) and len(n) <= 255 and not n.startswith(".") and "/" not in n and "\\" not in n and all(ord(c) >= 32 and ord(c) != 127 for c in n)
+
+
+def _ours(p: Path) -> str:
+    """"" when p is exactly <data folder>/kin/<one name>/thoughts.db as a plain file; otherwise why it is not.
+
+    Every way round this that was found on 2026-12-30 is closed here by name: ".." in the path, a link at any
+    level (the file, its folder, kin, or the data folder's kin), a second hard link to the same file from
+    somewhere else, and other databases that merely sit under kin/.
+    """
+    if not p.is_absolute() or ".." in p.parts:
+        return "its place is not written as a plain full path"
+    kin_dir = p.parent.parent
+    if p.name != "thoughts.db" or kin_dir not in _kin_dirs():
+        return "it is kept outside this app's own folder"
+    if not _plain_folder_name(p.parent.name):
+        return "its folder name can't be used safely"
+    try:
+        if kin_dir.is_symlink() or p.parent.is_symlink() or p.is_symlink():
+            return "it is a link to somewhere else"
+        if kin_dir.resolve() != kin_dir.parent.resolve() / "kin" or p.resolve() != kin_dir.resolve() / p.parent.name / "thoughts.db":
+            return "it is a link to somewhere else"
+        st = os.lstat(p)
+    except OSError:
+        return "it could not be read"
+    if not stat.S_ISREG(st.st_mode):
+        return "it is not an ordinary file"
+    if st.st_nlink != 1:
+        return "the same file also exists under another name"
+    return ""
+
+
+def _thoughts_files() -> list:
+    """Every thoughts file this app knows of: {"name", "path", "ours", "why"}. ours=False is never touched.
+
+    Looked for in every place the app writes one: each AI's "db" setting, its "space" folder, the default
+    place, the same for AIs taken off the list (their record is kept), and every folder under kin/.
+    """
+    found = []                                            # (name, path)
+    listed = [k for k in (cl.KIN or []) if isinstance(k, dict) and k.get("name")]
+    try:
+        saved = json.loads(Path(cl.CONFIG_PATH).read_text(encoding="utf-8"))
+        listed += [r["kin"] for r in saved.get("removed_kin") or []
+                   if isinstance(r, dict) and isinstance(r.get("kin"), dict) and r["kin"].get("name")]
+    except (OSError, ValueError, AttributeError):
+        pass
+    for k in listed:
+        name = str(k["name"])
+        if k.get("db"):
+            found.append((name, Path(os.path.expandvars(os.path.expanduser(str(k["db"]))))))
+        if k.get("space"):
+            found.append((name, Path(os.path.expandvars(os.path.expanduser(str(k["space"])))) / "thoughts.db"))
+        for kin_dir in _kin_dirs():
+            found.append((name, kin_dir / name.lower() / "thoughts.db"))
+    known = len(found)
+    # Folders nobody on the list owns are looked at only so they can be NAMED. They are never emptied: a file
+    # this app's settings do not claim may be someone else's (2026-12-30, Sonnet: a home "eli" not in the config).
+    for kin_dir in _kin_dirs():
+        try:
+            if not kin_dir.is_symlink():
+                for d in sorted(kin_dir.iterdir()):
+                    found.append((d.name, d / "thoughts.db"))
+        except OSError:
+            pass
+    out, at = [], {}
+    for n, (name, p) in enumerate(found):
+        try:
+            if not p.is_file():
+                continue
+            st = os.stat(p)
+        except OSError:
+            continue
+        key = (st.st_dev, st.st_ino)                      # one file, however its path is spelled
+        # The list comes from names, never from what happens to be in a folder: an AI in these settings (or one
+        # these settings removed), at the one place the app writes for that name. Everything else is only named.
+        why = _ours(p) or ("" if n < known else "found, not in this setup")
+        if not why and p.parent.name != name.lower():
+            why = "it is kept under another name"
+        row = {"name": name, "path": str(p), "ours": not why, "why": why}
+        if key not in at:
+            at[key] = len(out); out.append(row)
+        elif why == "" and not out[at[key]]["ours"]:      # the plain spelling wins over a roundabout one
+            row["name"] = out[at[key]]["name"]; out[at[key]] = row
+    return out
+
+
+def _earlier_copies() -> int:
+    """How many dated copies from earlier forgets still sit under forgotten/. They hold the old text."""
+    try:
+        return sum(1 for d in (_app_data_dir() / "forgotten").iterdir() if d.is_dir())
+    except OSError:
+        return 0
+
+
+_THOUGHT_SCOPES = {"chats": " WHERE mode = 'conversation'", "all": ""}
+
+
+def _thoughts_plan(scope: str) -> dict:
+    """What a forget would remove, without removing anything."""
+    files, left = [], []
+    for f in _thoughts_files():
+        if not f["ours"]:
+            left.append({"name": f["name"], "why": f["why"]})
+            continue
+        conn = None
+        try:
+            conn = sqlite3.connect(f"file:{f['path']}?mode=ro", uri=True, timeout=5)
+            n = conn.execute("SELECT COUNT(*) FROM thoughts" + _THOUGHT_SCOPES[scope]).fetchone()[0]
+        except sqlite3.Error:
+            left.append({"name": f["name"], "why": "it could not be read"})
+            continue
+        finally:
+            if conn is not None:
+                conn.close()
+        files.append({"name": f["name"], "path": f["path"], "rows": n})
+    return {"count": sum(x["rows"] for x in files), "files": files, "left_alone": left,
+            "earlier_copies": _earlier_copies(), "copies_folder": str(_app_data_dir() / "forgotten")}
+
+
+def _thoughts_rows(only_chats: bool) -> list:
+    rows = []
+    for f in _thoughts_files():
+        name, conn = f["name"], None
+        try:
+            conn = sqlite3.connect(f"file:{f['path']}?mode=ro", uri=True, timeout=5)
+            q = "SELECT id, mode, timestamp, prompt, thought FROM thoughts" + (_THOUGHT_SCOPES["chats"] if only_chats else "")
+            for i, mode, ts, prompt, thought in conn.execute(q + " ORDER BY id"):
+                rows.append({"id": f"{name}-thought-{i}", "author": name,
+                             "layer": "saved chat" if mode == "conversation" else f"own thoughts ({mode})", "created_at": ts,
+                             "content": (f"You: {prompt}\n{name}: {thought}" if mode == "conversation" else (thought or ""))})
+        except sqlite3.Error:
+            log.warning("thoughts unreadable for %s at %s", name, f["path"], exc_info=True)
+        finally:
+            if conn is not None:
+                conn.close()
+    return rows
+
+
+def _thoughts_forget(scope: str, plan: dict, erase: bool) -> dict:
+    """Remove what `plan` named. Without erase, a checked dated copy of each whole file is made first.
+
+    All or nothing: every file is locked and its count compared with the plan before the first row goes.
+    """
+    still = {x["path"] for x in _thoughts_files() if x["ours"]}
+    for f in plan["files"]:
+        if f["path"] not in still or _ours(Path(f["path"])):   # looked at again, right before it matters
+            raise HTTPException(409, "A file changed place while this was running. Nothing was forgotten; check and try again.")
+    keep_dir = None
+    if not erase and plan["files"]:
+        keep_dir = _app_data_dir() / "forgotten" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        keep_dir.mkdir(parents=True, exist_ok=False)      # a new folder, so nothing already kept is written over
+        for n, f in enumerate(plan["files"]):
+            src = dst = None
+            target = keep_dir / f"{n:02d}-{Path(f['path']).parent.name}-thoughts.db"
+            try:
+                if target.exists() or target.parent != keep_dir:
+                    raise sqlite3.Error("the copy's place is taken")
+                src = sqlite3.connect(f"file:{f['path']}?mode=ro", uri=True, timeout=10)
+                dst = sqlite3.connect(str(target))
+                src.backup(dst)
+                want = src.execute("SELECT COUNT(*) FROM thoughts").fetchone()[0]
+                got = dst.execute("SELECT COUNT(*) FROM thoughts").fetchone()[0]
+                if got != want or dst.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise sqlite3.Error("the copy does not match")
+            except (sqlite3.Error, OSError):
+                log.exception("could not keep a copy of %s; nothing was forgotten", f["path"])
+                raise HTTPException(502, f"Could not keep a copy of what {f['name']} holds, so nothing was forgotten.")
+            finally:
+                for c in (src, dst):
+                    if c is not None:
+                        c.close()
+    conns, done = [], []
+    try:
+        for f in plan["files"]:
+            conn = sqlite3.connect(f["path"], timeout=10, isolation_level=None)
+            conns.append(conn)
+            if erase:
+                conn.execute("PRAGMA secure_delete = ON")  # overwrite the freed pages, don't just unlink them
+            conn.execute("BEGIN IMMEDIATE")                # nobody else writes from here to the commit
+            now = conn.execute("SELECT COUNT(*) FROM thoughts" + _THOUGHT_SCOPES[scope]).fetchone()[0]
+            if now != f["rows"]:
+                raise HTTPException(409, "Something was written while this was running. Nothing was forgotten; check and try again.")
+        for f, conn in zip(plan["files"], conns):
+            conn.execute("DELETE FROM thoughts" + _THOUGHT_SCOPES[scope])
+        for f, conn in zip(plan["files"], conns):
+            conn.execute("COMMIT")
+            done.append({"name": f["name"], "rows": f["rows"]})
+    except sqlite3.Error:
+        log.exception("could not forget thoughts; %d of %d files were cleared", len(done), len(plan["files"]))
+        raise HTTPException(502, "Could not clear every file. " + (f"Cleared so far: {', '.join(d['name'] for d in done)}." if done else "Nothing was forgotten."))
+    finally:
+        for conn in conns:
+            try:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            conn.close()
+    return {"deleted": sum(x["rows"] for x in done), "files": done, "left_alone": plan["left_alone"],
+            "kept_copy": str(keep_dir) if keep_dir else None,
+            # "erase for good" does not reach copies kept by earlier forgets; say so instead of implying it did
+            "earlier_copies": _earlier_copies() - (1 if keep_dir else 0), "copies_folder": plan.get("copies_folder")}
+
+
+def _scope_of(value) -> str:
+    if value not in _THOUGHT_SCOPES:
+        raise HTTPException(400, "scope must be chats or all")
+    return value
+
+
+@app.get("/api/memory/chats/count")
+async def api_memory_chats_count(scope: str = "chats", _=Depends(require_auth_only)):
+    plan = await asyncio.to_thread(_thoughts_plan, _scope_of(scope))
+    return {"count": plan["count"], "files": [{"name": f["name"], "rows": f["rows"]} for f in plan["files"]],
+            "left_alone": plan["left_alone"], "earlier_copies": plan["earlier_copies"], "copies_folder": plan["copies_folder"]}
+
+
+@app.post("/api/memory/chats/forget")
+async def api_memory_chats_forget(request: Request, _=Depends(require_auth_only)):
+    """Forget saved chats (scope "chats") or everything an AI keeps of its own (scope "all").
+
+    Same guard as the store: the count shown must still be the count. erase: true means no copy is kept.
+    """
+    body = await request.json()
+    if not isinstance(body, dict) or body.get("confirm") is not True:
+        raise HTTPException(400, "confirmation is required")
+    scope, expect, erase = _scope_of(body.get("scope", "chats")), body.get("expect"), body.get("erase", False)
+    if isinstance(expect, bool) or not isinstance(expect, int) or expect < 0:
+        raise HTTPException(400, "expect must be the number you were shown")
+    if not isinstance(erase, bool):
+        raise HTTPException(400, "erase must be true or false")
+    plan = await asyncio.to_thread(_thoughts_plan, scope)
+    if plan["count"] != expect:
+        raise HTTPException(409, "The number changed since you looked. Nothing was forgotten; check and try again.")
+    return await asyncio.to_thread(_thoughts_forget, scope, plan, erase)
+
+
 @app.get("/api/memory/export")
 async def api_memory_export(layer: str = "", format: str = "json", _=Depends(require_auth_only)):
     """Every memory on this computer as a file you can keep. Same rows the store holds, oldest first."""
@@ -2852,6 +3119,11 @@ async def api_memory_export(layer: str = "", format: str = "json", _=Depends(req
         raise
     except Exception:
         raise _vault_down()
+    # Saved chats and the AI's own thoughts live in a second store; a copy of "every memory" has them too.
+    if not layer and isinstance(rows, list):
+        rows = rows + await asyncio.to_thread(_thoughts_rows, False)
+    elif layer == "saved chat" and isinstance(rows, list):
+        rows = rows + await asyncio.to_thread(_thoughts_rows, True)
     stamp = datetime.now().strftime("%Y%m%d")
     name = f"echo-bloom-memories{'-' + re.sub(r'[^A-Za-z0-9_-]', '', layer) if layer else ''}-{stamp}.{format}"
     headers = {"Content-Disposition": f'attachment; filename="{name}"'}
@@ -3189,6 +3461,39 @@ def _load_kin_cfg():
         log.exception("kin_config.json unreadable — running with empty config. "
                       "Core memories and voices will appear missing.")
         return {}
+
+
+def _kin_with_removed(existing: dict) -> dict:
+    """name -> saved record, for every AI in the config and every one taken out of it earlier."""
+    out = {}
+    for row in existing.get("removed_kin") or []:
+        k = row.get("kin") if isinstance(row, dict) else None
+        if isinstance(k, dict) and k.get("name"):
+            out[k["name"]] = k
+    for k in existing.get("kin") or []:
+        if isinstance(k, dict) and k.get("name"):
+            out[k["name"]] = k
+    return out
+
+
+def _keep_removed_kin(existing: dict, merged: dict) -> None:
+    """An AI taken off the list keeps its record (core memories, voice, personality) under removed_kin.
+
+    The X in setup saved at once and the list was replaced, so one click threw away an AI's core memories with
+    no question and no copy; with a single AI, changing its model means remove-then-add, so this was on the
+    ordinary path. Adding an AI of the same name again gets the record back (_kin_with_removed).
+    """
+    now_names = {k.get("name") for k in merged.get("kin") or [] if isinstance(k, dict)}
+    kept = [r for r in (existing.get("removed_kin") or [])
+            if isinstance(r, dict) and isinstance(r.get("kin"), dict) and r["kin"].get("name") not in now_names]
+    kept_names = {r["kin"].get("name") for r in kept}
+    for k in existing.get("kin") or []:
+        if isinstance(k, dict) and k.get("name") and k["name"] not in now_names and k["name"] not in kept_names:
+            kept.append({"removed_at": datetime.now().isoformat(timespec="seconds"), "kin": k})
+    if kept:
+        merged["removed_kin"] = kept
+    else:
+        merged.pop("removed_kin", None)
 
 
 def _atomic_write_json(path: Path, data: dict):
@@ -3875,7 +4180,7 @@ async def api_onboard_autosave(request: Request, _=Depends(require_auth)):
             existing = {}
 
     kin_list = body.get("kin", existing.get("kin", []))
-    existing_kin_by_name = {k.get("name"): k for k in existing.get("kin", [])}
+    existing_kin_by_name = _kin_with_removed(existing)
     for k in kin_list:
         if "name" in k:
             k["name"] = _sanitize_kin_name(k["name"])
@@ -3903,6 +4208,7 @@ async def api_onboard_autosave(request: Request, _=Depends(require_auth)):
         merged = _extras.merge_fresh(merged)   # the wizard's first save is this one: a first install starts with every Extra off
     merged["nodes"]     = body.get("nodes", existing.get("nodes", []))
     merged["kin"]       = kin_list
+    _keep_removed_kin(existing, merged)
     merged["owner"]     = body.get("owner", existing.get("owner", {}))
     merged["vault_url"] = (body.get("vault_url") or existing.get("vault_url")
                            or "http://localhost:8765")
@@ -4291,7 +4597,7 @@ async def api_onboard_save(request: Request, _=Depends(require_auth)):
             existing = {}
 
     # Index existing kin by name so we can preserve db/space paths across saves
-    existing_kin_by_name = {k["name"]: k for k in existing.get("kin", [])}
+    existing_kin_by_name = _kin_with_removed(existing)
 
     for i, k in enumerate(kin_list):
         k["name"] = _sanitize_kin_name(k.get("name", ""))
@@ -4324,6 +4630,7 @@ async def api_onboard_save(request: Request, _=Depends(require_auth)):
                                                # Linux/Mac installer both honour it (E1), so Settings tells the truth
     merged["nodes"]     = body.get("nodes", [])
     merged["kin"]       = kin_list
+    _keep_removed_kin(existing, merged)
     merged["owner"]     = body.get("owner", existing.get("owner", {}))
     merged["vault_url"] = (body.get("vault_url") or existing.get("vault_url")
                            or "http://localhost:8765")

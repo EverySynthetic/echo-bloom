@@ -725,7 +725,12 @@ function addKin() {
   setStatus('kin-status', `${name} added.`, true);
 }
 
-function removeKin(i) { kin.splice(i, 1); renderKinList(); autosave(); }
+function removeKin(i) {
+  // One click used to take an AI off the list and save at once. Ask first; the server keeps its record either way.
+  const who = (kin[i] && kin[i].name) || 'this AI';
+  if (!confirm(`Take ${who} off the list?\n\nWhat it remembers stays on this computer, and its core memories come back if you add an AI with the same name again.`)) return;
+  kin.splice(i, 1); renderKinList(); autosave();
+}
 
 const ONE_AI = {{ (not onboard_extras.more_ais) | tojson }};
 function renderKinList() {
