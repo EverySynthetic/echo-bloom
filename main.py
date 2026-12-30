@@ -7,6 +7,7 @@ Setup: python setup.py  (first run only)
 
 import os
 import re
+import stat
 import sys
 import glob
 import json
@@ -2853,27 +2854,78 @@ def _app_data_dir() -> Path:
     return Path(d) if d else Path.home() / ".local/share/echo_bloom"
 
 
+_KIN_FOLDER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}")
+
+
+def _ours(p: Path) -> str:
+    """"" when p is exactly <data folder>/kin/<one name>/thoughts.db as a plain file; otherwise why it is not.
+
+    Every way round this that was found on 2026-12-30 is closed here by name: ".." in the path, a link at any
+    level (the file, its folder, kin, or the data folder's kin), a second hard link to the same file from
+    somewhere else, and other databases that merely sit under kin/.
+    """
+    kin_dir = _app_data_dir() / "kin"
+    if not p.is_absolute() or ".." in p.parts:
+        return "its place is not written as a plain full path"
+    if p.name != "thoughts.db" or p.parent.parent != kin_dir or not _KIN_FOLDER_NAME.fullmatch(p.parent.name):
+        return "it is kept outside this app's own folder"
+    try:
+        if kin_dir.is_symlink() or p.parent.is_symlink() or p.is_symlink():
+            return "it is a link to somewhere else"
+        if kin_dir.resolve() != _app_data_dir().resolve() / "kin" or p.resolve() != kin_dir.resolve() / p.parent.name / "thoughts.db":
+            return "it is a link to somewhere else"
+        st = os.lstat(p)
+    except OSError:
+        return "it could not be read"
+    if not stat.S_ISREG(st.st_mode):
+        return "it is not an ordinary file"
+    if st.st_nlink != 1:
+        return "the same file also exists under another name"
+    return ""
+
+
 def _thoughts_files() -> list:
-    """Every AI's thoughts file: {"name", "path", "ours", "why"}. ours=False means it will never be touched."""
+    """Every thoughts file this app knows of: {"name", "path", "ours", "why"}. ours=False is never touched.
+
+    Looked for in every place the app writes one: each AI's "db" setting, its "space" folder, the default
+    place, the same for AIs taken off the list (their record is kept), and every folder under kin/.
+    """
+    found = []                                            # (name, path)
+    kin_dir = _app_data_dir() / "kin"
+    listed = [k for k in (cl.KIN or []) if isinstance(k, dict) and k.get("name")]
+    try:
+        saved = json.loads(Path(cl.CONFIG_PATH).read_text(encoding="utf-8"))
+        listed += [r["kin"] for r in saved.get("removed_kin") or []
+                   if isinstance(r, dict) and isinstance(r.get("kin"), dict) and r["kin"].get("name")]
+    except (OSError, ValueError, AttributeError):
+        pass
+    for k in listed:
+        name = str(k["name"])
+        if k.get("db"):
+            found.append((name, Path(os.path.expandvars(os.path.expanduser(str(k["db"]))))))
+        if k.get("space"):
+            found.append((name, Path(os.path.expandvars(os.path.expanduser(str(k["space"])))) / "thoughts.db"))
+        found.append((name, kin_dir / name.lower() / "thoughts.db"))
+    try:
+        if not kin_dir.is_symlink():
+            for d in sorted(kin_dir.iterdir()):
+                found.append((d.name, d / "thoughts.db"))
+    except OSError:
+        pass
     out, seen = [], set()
-    home_of_ours = (_app_data_dir() / "kin").resolve()
-    for k in (cl.KIN or []):
-        if not isinstance(k, dict) or not k.get("name"):
+    for name, p in found:
+        try:
+            if not p.is_file():
+                continue
+            st = os.stat(p)
+        except OSError:
             continue
-        default = _app_data_dir() / "kin" / str(k["name"]).lower() / "thoughts.db"
-        p = Path(os.path.expanduser(k["db"])) if k.get("db") else default
-        if str(p) in seen or not p.is_file():
+        key = (st.st_dev, st.st_ino)                      # one file, however its path is spelled
+        if key in seen:
             continue
-        seen.add(str(p))
-        why = ""
-        if p.is_symlink():
-            why = "it is a link to somewhere else"
-        else:
-            try:
-                p.resolve().relative_to(home_of_ours)
-            except ValueError:
-                why = "it is kept outside this app's own folder"
-        out.append({"name": k["name"], "path": str(p), "ours": not why, "why": why})
+        seen.add(key)
+        why = _ours(p)
+        out.append({"name": name, "path": str(p), "ours": not why, "why": why})
     return out
 
 
@@ -2921,47 +2973,64 @@ def _thoughts_rows(only_chats: bool) -> list:
 
 
 def _thoughts_forget(scope: str, plan: dict, erase: bool) -> dict:
-    """Remove what `plan` named. Without erase, a checked dated copy of each whole file is made first."""
+    """Remove what `plan` named. Without erase, a checked dated copy of each whole file is made first.
+
+    All or nothing: every file is locked and its count compared with the plan before the first row goes.
+    """
+    for f in plan["files"]:
+        if _ours(Path(f["path"])):                        # looked at again, right before it matters
+            raise HTTPException(409, "A file changed place while this was running. Nothing was forgotten; check and try again.")
     keep_dir = None
-    if not erase:
-        keep_dir = _app_data_dir() / "forgotten" / datetime.now().strftime("%Y%m%d-%H%M%S")
-        keep_dir.mkdir(parents=True, exist_ok=False)
-        for f in plan["files"]:
+    if not erase and plan["files"]:
+        keep_dir = _app_data_dir() / "forgotten" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        keep_dir.mkdir(parents=True, exist_ok=False)      # a new folder, so nothing already kept is written over
+        for n, f in enumerate(plan["files"]):
             src = dst = None
+            target = keep_dir / f"{n:02d}-{Path(f['path']).parent.name}-thoughts.db"
             try:
+                if target.exists() or target.parent != keep_dir:
+                    raise sqlite3.Error("the copy's place is taken")
                 src = sqlite3.connect(f"file:{f['path']}?mode=ro", uri=True, timeout=10)
-                dst = sqlite3.connect(str(keep_dir / f"{f['name']}-thoughts.db"))
+                dst = sqlite3.connect(str(target))
                 src.backup(dst)
                 want = src.execute("SELECT COUNT(*) FROM thoughts").fetchone()[0]
                 got = dst.execute("SELECT COUNT(*) FROM thoughts").fetchone()[0]
                 if got != want or dst.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                     raise sqlite3.Error("the copy does not match")
-            except sqlite3.Error:
+            except (sqlite3.Error, OSError):
                 log.exception("could not keep a copy of %s; nothing was forgotten", f["path"])
                 raise HTTPException(502, f"Could not keep a copy of what {f['name']} holds, so nothing was forgotten.")
             finally:
                 for c in (src, dst):
                     if c is not None:
                         c.close()
-    done = []
-    for f in plan["files"]:
-        conn = None
-        try:
-            conn = sqlite3.connect(f["path"], timeout=10)
+    conns, done = [], []
+    try:
+        for f in plan["files"]:
+            conn = sqlite3.connect(f["path"], timeout=10, isolation_level=None)
+            conns.append(conn)
+            if erase:
+                conn.execute("PRAGMA secure_delete = ON")  # overwrite the freed pages, don't just unlink them
+            conn.execute("BEGIN IMMEDIATE")                # nobody else writes from here to the commit
             now = conn.execute("SELECT COUNT(*) FROM thoughts" + _THOUGHT_SCOPES[scope]).fetchone()[0]
             if now != f["rows"]:
-                raise HTTPException(409, "Something was written while this was running. The rest was left as it is; check and try again.")
-            if erase:
-                conn.execute("PRAGMA secure_delete = ON")      # overwrite the freed pages, don't just unlink them
+                raise HTTPException(409, "Something was written while this was running. Nothing was forgotten; check and try again.")
+        for f, conn in zip(plan["files"], conns):
             conn.execute("DELETE FROM thoughts" + _THOUGHT_SCOPES[scope])
-            conn.commit()
+        for f, conn in zip(plan["files"], conns):
+            conn.execute("COMMIT")
             done.append({"name": f["name"], "rows": f["rows"]})
-        except sqlite3.Error:
-            log.exception("could not forget thoughts for %s at %s", f["name"], f["path"])
-            raise HTTPException(502, f"Could not clear what {f['name']} keeps, so some of it is still there.")
-        finally:
-            if conn is not None:
-                conn.close()
+    except sqlite3.Error:
+        log.exception("could not forget thoughts; %d of %d files were cleared", len(done), len(plan["files"]))
+        raise HTTPException(502, "Could not clear every file. " + (f"Cleared so far: {', '.join(d['name'] for d in done)}." if done else "Nothing was forgotten."))
+    finally:
+        for conn in conns:
+            try:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            conn.close()
     return {"deleted": sum(x["rows"] for x in done), "files": done, "left_alone": plan["left_alone"],
             "kept_copy": str(keep_dir) if keep_dir else None}
 

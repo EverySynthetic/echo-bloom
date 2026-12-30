@@ -60,9 +60,82 @@ class SecondStore(unittest.TestCase):
     def test_a_link_into_the_folder_is_left_alone_too(self):
         self.mine.unlink(); os.symlink(self.outside, self.mine)
         r = self.c.get("/api/memory/chats/count?scope=all").json()
-        self.assertEqual(r["count"], 0); self.assertEqual(len(r["left_alone"]), 2)
+        self.assertEqual(r["count"], 0); self.assertEqual(len(r["left_alone"]), 1)     # one file, named once
         self.assertEqual(self.c.post("/api/memory/chats/forget", json={"confirm": True, "expect": 0, "scope": "all"}).status_code, 200)
         self.assertEqual(count(self.outside), 3)
+
+    # ── Sonnet's breaks of the first form (SONNET_BREAK_de7455f.md), each as a test ──
+    def _kin(self, kin):
+        import cluster
+        p = mock.patch.object(cluster, "KIN", kin); p.start(); self.addCleanup(p.stop)
+
+    def _all(self, expect, erase=False):
+        return self.c.post("/api/memory/chats/forget", json={"confirm": True, "expect": expect, "scope": "all", "erase": erase})
+
+    def test_two_spellings_of_one_file_count_once_and_nothing_is_half_done(self):
+        cy = self.data / "kin" / "cy" / "thoughts.db"; make_db(cy, ROWS)
+        (self.data / "kin" / "bo").mkdir()
+        self._kin([{"name": "Ada", "db": str(self.mine)}, {"name": "Bo", "db": str(self.data / "kin" / "bo" / ".." / "ada" / "thoughts.db")},
+                   {"name": "Cy", "db": str(cy)}])
+        self.assertEqual(self.c.get("/api/memory/chats/count?scope=all").json()["count"], 6)
+        self.assertEqual(self._all(6).status_code, 200)
+        self.assertEqual((count(self.mine), count(cy)), (0, 0))
+
+    def test_a_count_that_moved_in_any_file_leaves_every_file_whole(self):
+        cy = self.data / "kin" / "cy" / "thoughts.db"; make_db(cy, ROWS)
+        plan = self.main._thoughts_plan("all")
+        c = sqlite3.connect(cy); c.execute("INSERT INTO thoughts (mode, timestamp, prompt, thought) VALUES ('wander','t','','new')"); c.commit(); c.close()
+        with self.assertRaises(self.main.HTTPException) as e:
+            self.main._thoughts_forget("all", plan, True)
+        self.assertEqual(e.exception.status_code, 409)
+        self.assertEqual((count(self.mine), count(cy)), (3, 4))
+
+    def test_a_name_with_dots_cannot_send_the_copy_anywhere_else(self):
+        victim = self.data / "precious.db"; make_db(victim, ROWS + ROWS)
+        self._kin([{"name": "../../precious", "db": str(self.mine)}, {"name": "../x", "db": str(self.data / "kin" / ".." / "precious.db")}])
+        r = self._all(3); self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(count(victim), 6)
+        kept = Path(r.json()["kept_copy"])
+        self.assertEqual([p.parent for p in kept.iterdir()], [kept]); self.assertEqual(len(list(kept.iterdir())), 1)
+
+    def test_a_linked_kin_folder_reaches_nothing(self):
+        away = Path(tempfile.mkdtemp(dir=Path.home())); make_db(away / "zed" / "thoughts.db", ROWS)
+        import shutil; shutil.rmtree(self.data / "kin"); os.symlink(away, self.data / "kin")
+        self._kin([{"name": "Zed"}])
+        r = self.c.get("/api/memory/chats/count?scope=all").json()
+        self.assertEqual(r["count"], 0); self.assertEqual(self._all(0).status_code, 200)
+        self.assertEqual(count(away / "zed" / "thoughts.db"), 3)
+
+    def test_a_file_with_a_second_name_elsewhere_is_left_alone(self):
+        twin = self.outside.parent / "twin.db"; os.link(self.mine, twin)
+        r = self.c.get("/api/memory/chats/count?scope=all").json()
+        self.assertEqual(r["count"], 0); self.assertIn("Ada", [x["name"] for x in r["left_alone"]])
+        self._all(0); self.assertEqual(count(twin), 3)
+
+    def test_other_databases_under_kin_are_not_touched(self):
+        other = self.data / "kin" / "vault.db"; deep = self.data / "kin" / "ada" / "old" / "thoughts.db"
+        make_db(other, ROWS); make_db(deep, ROWS)
+        self._kin([{"name": "Ada", "db": str(self.mine)}, {"name": "V", "db": str(other)}, {"name": "D", "db": str(deep)}])
+        self.assertEqual(self._all(3).status_code, 200)
+        self.assertEqual((count(self.mine), count(other), count(deep)), (0, 3, 3))
+
+    def test_a_removed_ai_and_a_space_folder_are_named_not_skipped(self):
+        import cluster
+        gone = self.data / "kin" / "gone" / "thoughts.db"; make_db(gone, ROWS)              # default place of a removed AI
+        space = Path(tempfile.mkdtemp(dir=Path.home())); make_db(space / "thoughts.db", ROWS)
+        cfg = Path(tempfile.mkdtemp(dir=Path.home())) / "kin_config.json"
+        cfg.write_text(json.dumps({"removed_kin": [{"kin": {"name": "Old", "db": str(self.outside)}}]}))
+        p = mock.patch.object(cluster, "CONFIG_PATH", cfg); p.start(); self.addCleanup(p.stop)
+        self._kin([{"name": "Ada", "db": str(self.mine)}, {"name": "Roam", "space": str(space)}])
+        r = self.c.get("/api/memory/chats/count?scope=all").json()
+        self.assertEqual(sorted(f["name"] for f in r["files"]), ["Ada", "gone"]); self.assertEqual(r["count"], 6)
+        self.assertEqual(sorted(x["name"] for x in r["left_alone"]), ["Old", "Roam"])
+
+    def test_a_copy_is_never_written_over_an_earlier_one(self):
+        a = self._all(3).json()["kept_copy"]
+        make_db(self.data / "kin" / "bo" / "thoughts.db", ROWS)
+        b = self._all(3).json()["kept_copy"]
+        self.assertNotEqual(a, b); self.assertEqual(count(next(Path(a).iterdir())), 3)
 
     def test_forget_needs_confirm_and_the_shown_count(self):
         post = lambda b: self.c.post("/api/memory/chats/forget", json=b).status_code
@@ -75,7 +148,7 @@ class SecondStore(unittest.TestCase):
         r = self.c.post("/api/memory/chats/forget", json={"confirm": True, "expect": 2}).json()
         self.assertEqual(r["deleted"], 2); self.assertEqual(count(self.mine), 1)
         kept = Path(r["kept_copy"]); self.assertEqual(kept.parent, self.data / "forgotten")
-        self.assertEqual(count(kept / "Ada-thoughts.db"), 3)
+        self.assertEqual(count(kept / "00-ada-thoughts.db"), 3)
         r = self.c.post("/api/memory/chats/forget", json={"confirm": True, "expect": 1, "scope": "all", "erase": True}).json()
         self.assertIsNone(r["kept_copy"]); self.assertEqual(count(self.mine), 0)
         self.assertNotIn(b"a thought of my own", self.mine.read_bytes())
@@ -120,3 +193,6 @@ class WholeNames(unittest.TestCase):
         c.executemany("INSERT INTO m VALUES (?)", [("Al",), ("Alice",), ("al",), ("Al, Bo",), ("Sal",)])
         got = sorted(r[0] for r in c.execute(f"SELECT author FROM m WHERE {sql}", params))
         self.assertNotIn("Alice", got); self.assertNotIn("Sal", got); self.assertIn("Al", got)
+        c.executemany("INSERT INTO m VALUES (?)", [("Mary Jane",), ("Maryjane",), ("Eli + Mary Jane",), ("Eli+Maryjane",)])
+        got = sorted(r[0] for r in c.execute(f"SELECT author FROM m WHERE {sql}", v._author_params("Mary Jane")))
+        self.assertEqual(got, ["Eli + Mary Jane", "Mary Jane"])

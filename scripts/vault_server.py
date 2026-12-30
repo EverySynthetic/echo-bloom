@@ -695,7 +695,8 @@ def _author_is(col: str) -> str:
     It was `author LIKE %name%`, so "Sam" was also handed Samantha's memories, and "Al" everyone's with
     those letters in their name. Whole names only, any letter case.
     """
-    return f"(lower({col}) = lower(?) OR instr('+' || replace(lower({col}), ' ', '') || '+', '+' || replace(lower(?), ' ', '') || '+') > 0)"
+    joint = f"replace(replace(lower({col}), ' +', '+'), '+ ', '+')"      # "Eli + Coda" and "Eli+Coda"; a space inside a name stays
+    return f"(lower({col}) = lower(?) OR instr('+' || {joint} || '+', '+' || lower(trim(?)) || '+') > 0)"
 
 
 def _author_params(author: str) -> list:
