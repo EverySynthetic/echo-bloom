@@ -72,7 +72,7 @@ class Case(unittest.TestCase):
 class Server(Case):
     def test_without_the_key_nothing_can_be_read_added_or_deleted(self):
         _, hello = self.start()
-        self.assertEqual(set(json.loads(hello)), {"status", "locked", "start", "proof"})        # no count, no path
+        self.assertEqual(set(json.loads(hello)), {"status", "locked", "start", "port", "proof"})        # no count, no path
         self.assertEqual(K.post(self.url("/remember"), json={"content": "a secret", "author": "Ada", "layer": "chat"}, timeout=9).status_code, 200)
         import ast
         src = (SCRIPTS / "vault_server.py").read_text()
@@ -98,15 +98,49 @@ class Server(Case):
         self.assertEqual(raw(self.p, "GET", "/count", headers=old)[0], 401)
         self.assertEqual(K.get(self.url("/count"), timeout=9).status_code, 200)                  # programs just carry on
 
-    def test_a_program_that_started_before_the_key_existed(self):
-        """An older server, still running while the app is already updated, is used as it was."""
+    def test_an_older_server_is_used_only_on_another_computer(self):
+        """Here, whatever can't prove itself gets nothing, older version or not: an impostor would claim to be old."""
         class Old(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 b = b'{"status":"ok","memories":3,"db":"x"}' if self.path.startswith("/?") else b'{"count":3}'
                 self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
             def log_message(self, *a): pass
         s = http.server.HTTPServer(("127.0.0.1", self.p), Old); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown)
-        self.assertEqual(K.get(self.url("/count"), timeout=9).json()["count"], 3)
+        with self.assertRaises(K.StoreRefused):
+            K.get(self.url("/count"), timeout=9)
+        with mock.patch.object(K, "_here", lambda b: False):
+            self.assertEqual(K.get(self.url("/count"), timeout=9).json()["count"], 3)
+            other = self.home / ".config/kin_app/store.key"; other.write_text("d" * 43)          # a key was given: then it must prove it
+            with self.assertRaises(K.StoreRefused):
+                K.get(self.url("/count"), timeout=9)
+
+    def test_nothing_there_means_nothing_sent(self):
+        with self.assertRaises(K.StoreDown):
+            K.headers(self.url())
+        self.start(); self.stop()
+        with self.assertRaises(ConnectionError):
+            K.post(self.url("/remember"), json={"content": "a secret"}, timeout=9)
+        self.assertIsNone(K.last_refusal())                                                      # down is down, not refused
+
+    def test_a_program_without_the_key_leaves_a_note(self):
+        self.start(); self.assertEqual(raw(self.p, "POST", "/remember", {"content": "x"})[0], 401)
+        self.assertEqual(K.last_refusal()["who"], K.KEYLESS)
+        K.get(self.url("/count"), who="the app", timeout=9); self.assertEqual(K.last_refusal()["who"], K.KEYLESS)
+
+    def test_our_other_server_can_not_vouch_for_this_address(self):
+        """Two servers over one data folder have one key. An impostor on the first address passes our words to the second."""
+        self.start(); real = self.p; self.p = port()
+        class Relay(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                b = urllib.request.urlopen(f"http://127.0.0.1:{real}{self.path}", timeout=5).read()
+                if Relay.lie:
+                    d = json.loads(b); d["port"] = self.server.server_address[1]; b = json.dumps(d).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+            def log_message(self, *a): pass
+        s = http.server.HTTPServer(("127.0.0.1", self.p), Relay); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown)
+        for Relay.lie in (False, True):
+            with self.assertRaises(K.StoreRefused):
+                K.headers(self.url())
 
 
 class Impostor(Case):
@@ -116,14 +150,19 @@ class Impostor(Case):
         class Fake(http.server.BaseHTTPRequestHandler):
             def any(self):
                 heard.append((self.path, dict(self.headers), self.rfile.read(int(self.headers.get("Content-Length") or 0))))
-                b = Fake.say; self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+                if Fake.say is None:
+                    self.wfile.write(b"not http at all\r\n\r\n"); return
+                b = Fake.say; self.send_response(Fake.code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
             do_GET = do_POST = do_DELETE = any
             def log_message(self, *a): pass
         s = http.server.HTTPServer(("127.0.0.1", self.p), Fake); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown)
-        for say in (b'{"status":"ok","locked":true,"start":"aa","proof":"bb"}', b'{"status":"ok","memories":3}', b"[]", b'{"start":{"a":1},"proof":null}'):
-            Fake.say = say
-            with self.assertRaises(K.StoreRefused):
-                K.post(self.url("/remember"), json={"content": "a secret"}, timeout=9)
+        for say in (b'{"status":"ok","locked":true,"start":"aa","proof":"bb"}', b'{"status":"ok","memories":3}', b"[]", b'{"start":{"a":1},"proof":null}', b"", b"<html>", b"\xff\xfe", None):
+            for code in (200, 204, 302, 401, 404, 500):
+                Fake.say, Fake.code = say, code
+                for f in (self.data / "store.key", None):                                    # and before the first key was ever made
+                    with mock.patch.object(K, "read_keys", (lambda here=True: [key]) if f else (lambda here=True: [])):
+                        with self.assertRaises((K.StoreRefused, K.StoreDown), msg=(say, code)):
+                            K.post(self.url("/remember"), json={"content": "a secret"}, timeout=9)
         said = repr(heard)
         self.assertNotIn(key, said); self.assertNotIn("secret", said); self.assertNotIn(K.HEADER.lower(), said.lower())
 

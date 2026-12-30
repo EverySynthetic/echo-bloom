@@ -396,6 +396,7 @@ async def _guard(request, call_next):
     # only that something is here: the old answer gave the number of memories and where the file is.
     path = request.scope.get("path") or ""
     if request.method != "OPTIONS" and path != "/" and not store_key.matches(request.headers.get(store_key.HEADER), STORE_KEY, STORE_START):
+        store_key.note_keyless(f"{request.method} {path[:80]}")
         return JSONResponse({"detail": "this memory server needs its key (store.key); the program that asked did not send it"},
                             status_code=401)
     return await call_next(request)
@@ -427,7 +428,8 @@ def row_to_dict(row):
 @app.get("/")
 def health(request: Request, word: str = Query("", max_length=64)):
     if not store_key.matches(request.headers.get(store_key.HEADER), STORE_KEY, STORE_START):
-        return {"status": "ok", "locked": True, "start": STORE_START, "proof": store_key.server_proof(STORE_KEY, STORE_START, word)}
+        return {"status": "ok", "locked": True, "start": STORE_START, "port": args.port,
+                "proof": store_key.server_proof(STORE_KEY, STORE_START, str(args.port), word)}
     with db() as conn:
         count = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
     return {"status": "ok", "memories": count, "db": str(DB_PATH)}

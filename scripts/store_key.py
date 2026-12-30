@@ -9,8 +9,8 @@ How it works:
   - The memory server makes a key the first time it starts and keeps it in a file only this account can open:
     <data folder>/store.key. It then refuses every request that does not come from somebody who has it.
   - The key itself is NEVER sent. Before each request the program asks the server's "/" with a random word. The
-    server answers with a word of its own, new every time it starts, and proof (an HMAC over both) that it has the
-    key. Only then does the program send its own proof. So another account that sits on the port while the memory
+    server answers with a word of its own, new every time it starts, its port, and proof (an HMAC over them) that it has
+    the key. Without that proof nothing is sent at all. Only then does the program send its own proof. So another account that sits on the port while the memory
     server is down gets no key, no proof that works later, and no memories to read.
   - A program that is refused says so LOUDLY: an error in its log, and a note the app shows on its Memory page.
     It never reports "no memories" for a refusal.
@@ -28,11 +28,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import os
 import secrets
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
@@ -48,6 +50,10 @@ class StoreRefused(Exception):
     """The memory server would not answer because this program did not have its key."""
 
 
+class StoreDown(ConnectionError):
+    """Nothing answers at the memory server's address. Raised before anything is sent."""
+
+
 def data_dir() -> Path:
     d = os.environ.get("ECHO_BLOOM_DATA_DIR", "").strip()
     return Path(d) if d else Path.home() / ".local/share/echo_bloom"
@@ -57,13 +63,13 @@ def _config_dir() -> Path:
     return Path.home() / ".config" / "kin_app"
 
 
-def key_places() -> list[Path]:
-    """Where a program looks for the key, first found wins."""
+def key_places(here: bool = True) -> list[Path]:
+    """Where a program looks for the key: this computer's own, or the copy the person made of another computer's."""
     out = []
     env = os.environ.get("ECHO_STORE_KEY_FILE", "").strip()
     if env:
         out.append(Path(env))
-    out += [data_dir() / NAME, Path.home() / ".local/share/echo_bloom" / NAME, _config_dir() / NAME]
+    out += [data_dir() / NAME, Path.home() / ".local/share/echo_bloom" / NAME] if here else [_config_dir() / NAME]
     seen, uniq = set(), []
     for p in out:
         if str(p) not in seen:
@@ -76,10 +82,10 @@ def _good(text: str) -> str:
     return k if 32 <= len(k) <= 200 and all(c.isalnum() or c in "-_" for c in k) else ""
 
 
-def read_keys() -> list[str]:
+def read_keys(here: bool = True) -> list[str]:
     """Every key this program can read. The server's own proof says which one is right."""
     out = []
-    for p in key_places():
+    for p in key_places(here):
         try:
             k = _good(p.read_text(encoding="ascii"))
         except (OSError, UnicodeError):
@@ -151,8 +157,8 @@ def _mac(key: str, *words: str) -> str:
     return hmac.new(key.encode(), "|".join(words).encode("utf-8", "replace"), hashlib.sha256).hexdigest()
 
 
-def server_proof(key: str, start: str, word: str) -> str:
-    return _mac(key, "server", start, word)
+def server_proof(key: str, start: str, port: str, word: str) -> str:
+    return _mac(key, "server", start, port, word)
 
 
 def client_proof(key: str, start: str) -> str:
@@ -181,24 +187,38 @@ _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open       
 
 
 def headers(url: str, who: str = "") -> dict:
-    """What to send with a request to the memory server at `url`. {} when nothing answers there (the request itself
-    will say so) or when it is an older server that has no key. Raises StoreRefused when what answers can't prove it is ours."""
+    """What to send with a request to the memory server at `url`.
+
+    Nothing may be sent to it before this returns. It returns only when the server has PROVED it has our key. Anything
+    else raises: StoreDown when nothing answers, StoreRefused when something does and can't prove it (a wrong proof, an
+    error page, no JSON at all: the first form shrugged at those and the memory went out anyway; Sonnet, 2026-12-30).
+    The one exception is a memory server on ANOTHER computer for which the person has given us no key: used as before."""
     base, word = _base(exact(url)), secrets.token_hex(16)
+    here = _here(base)
+    keys = read_keys(here)
+    hello, down = {}, None
     try:
         with _open(f"{base}/?word={word}", timeout=3) as r:
             hello = json.loads(r.read(4096))
-    except (OSError, ValueError):
-        return {}
+    except urllib.error.HTTPError:
+        pass                                   # something answers, and not as our server would
+    except OSError as e:
+        down = e
+    except (ValueError, http.client.HTTPException):
+        pass
     hello = hello if isinstance(hello, dict) else {}
-    start, proof, keys = str(hello.get("start") or ""), str(hello.get("proof") or ""), read_keys()
-    for k in keys:
-        if start and hmac.compare_digest(proof.encode("utf-8", "replace"), server_proof(k, start, word).encode()):
-            _clear_refusal(who)
-            return {HEADER: client_proof(k, start)}
-    if not start and not (keys and _here(base)):
+    start, proof, port = str(hello.get("start") or ""), str(hello.get("proof") or ""), str(hello.get("port") or "")
+    if start and (not here or port == str(urlparse(base).port or 80)):       # another server of ours, on another port, vouches for itself only
+        for k in keys:
+            if hmac.compare_digest(proof.encode("utf-8", "replace"), server_proof(k, start, port, word).encode()):
+                _clear_refusal(who)
+                return {HEADER: client_proof(k, start)}
+    if not here and not keys and not start:
         return {}
+    if down is not None:
+        raise StoreDown(f"nothing answers at {base}: {down}")
     note_refusal(base, who)
-    raise StoreRefused("What answers at the memory server's address does not have this program's key. See the log.")
+    raise StoreRefused("What answers at the memory server's address can't prove it has this program's key. Nothing was sent. See the log.")
 
 
 def _here(base: str) -> bool:
@@ -215,10 +235,32 @@ def note_refusal(url: str, who: str = "") -> None:
     """Say it loudly, and leave a note the app shows on its Memory page."""
     who = _who(who)
     msg = (f"THE MEMORY SERVER AND THIS PROGRAM ({who}) DO NOT HAVE THE SAME KEY, at {url}. "
-           f"Nothing was read or saved. Looked for the key in: {', '.join(str(p) for p in key_places())}. "
+           f"Nothing was read or saved. Looked for the key in: {', '.join(str(p) for p in key_places(_here(_base(url))))}. "
            f"If the app was just updated, restart it so every part runs the new version.")
     log.error(msg)
     print(msg, flush=True)
+    _write_note(who, url)
+
+
+_LAST_KEYLESS = [0.0]
+
+
+def note_keyless(what: str) -> None:
+    """For the memory server: somebody asked without a proof. Most likely a part of the app still running an older
+    version, whose memory is now not saved anywhere it can say so. At most once a minute."""
+    if time.time() - _LAST_KEYLESS[0] < 60:
+        return
+    _LAST_KEYLESS[0] = time.time()
+    log.error("refused a request without the key: %s", what)
+    n = last_refusal()
+    if not n or n.get("who") == KEYLESS:
+        _write_note(KEYLESS, what)
+
+
+KEYLESS = "A program that does not have the key"
+
+
+def _write_note(who: str, url: str) -> None:
     try:
         d = data_dir(); d.mkdir(parents=True, exist_ok=True)
         tmp = d / (REFUSED_NOTE + f".{os.getpid()}.tmp")
