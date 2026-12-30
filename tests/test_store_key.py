@@ -126,6 +126,8 @@ class Server(Case):
         self.start(); self.assertEqual(raw(self.p, "POST", "/remember", {"content": "x"})[0], 401)
         self.assertEqual(K.last_refusal()["who"], K.KEYLESS)
         K.get(self.url("/count"), who="the app", timeout=9); self.assertEqual(K.last_refusal()["who"], K.KEYLESS)
+        self.assertTrue(K.shown_refusal()["keyless"])
+        K.note_refusal("x", "wander"); self.assertFalse(K.shown_refusal()["keyless"])
 
     def test_our_other_server_can_not_vouch_for_this_address(self):
         """Two servers over one data folder have one key. An impostor on the first address passes our words to the second."""

@@ -256,8 +256,11 @@ function showVaultLicenceGate(err) {
 // Another part of the app (idle thoughts, the nightly note) may be running an older version and be refused by the memory.
 fetch('/api/vault/status').then(r => r.ok ? r.json() : {}).then(st => {
   if (st.online && st.refused && st.refused.who !== 'the app')
-    document.getElementById('store-note').textContent =
-      `"${st.refused.who}" could not reach the memory (${st.refused.when}), so what it meant to save there is not in it. Close Echo Bloom completely and open it again.`;
+    document.getElementById('store-note').textContent = st.refused.keyless
+      ? `Something on this computer asked for the memories without the key and was turned away (last time ${st.refused.when}). Nothing was read or changed. `
+        + 'Right after an update, that is usually a part of Echo Bloom still running the old version: close it completely and open it again. '
+        + 'If it keeps happening, another program or another account on this computer is trying.'
+      : `"${st.refused.who}" could not reach the memory (${st.refused.when}), so what it meant to save there is not in it. Close Echo Bloom completely and open it again.`;
 }).catch(() => {});
 
 async function showVaultOffline(url) {

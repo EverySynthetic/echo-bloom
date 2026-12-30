@@ -3376,7 +3376,7 @@ async def api_vault_status(_=Depends(require_auth_only)):
             async with session.get(f"{vault}/", headers=store_key.headers(_vault_url(), "the app"), timeout=aiohttp.ClientTimeout(total=3)) as r:
                 store_key.check(r.status, str(r.url), "the app")
                 # Another of the app's programs (a wander, the nightly note) may have been refused even if this one was not.
-                return {"online": r.status < 500, "refused": store_key.last_refusal(), **info}
+                return {"online": r.status < 500, "refused": store_key.shown_refusal(), **info}
     except store_key.StoreRefused:
         return {"online": True, "refused": {"who": "the app", "where": [str(p) for p in store_key.key_places()]}, **info}
     except Exception:

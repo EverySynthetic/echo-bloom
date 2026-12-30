@@ -332,6 +332,11 @@ def last_refusal(max_age: float = 24 * 3600) -> dict | None:
         return None
 
 
+def shown_refusal() -> dict | None:
+    n = last_refusal()
+    return dict(n, keyless=n.get("who") == KEYLESS) if isinstance(n, dict) else None
+
+
 def _clear_refusal(who: str) -> None:
     """The program that was refused gets through again. One program's success never hides another's refusal."""
     n = last_refusal(max_age=float("inf"))
