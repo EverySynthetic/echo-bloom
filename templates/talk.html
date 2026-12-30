@@ -32,6 +32,13 @@
 {% block scripts %}
 <script>
 const NAMES = {{ kin_names | tojson }};
+// This page keeps its turns in memory only. When saved chats are forgotten in another tab, let go of them here too.
+// That the AI ended the conversation is kept.
+window.addEventListener('storage', e => {
+  if (e.key !== 'eb_chats_forgotten') return;
+  TALK.history = [];
+  if (!TALK.ended) $('talk-said').textContent = '';
+});
 const TALK = { name: null, history: [], busy: false, ended: false, rec: null, chunks: [] };
 
 function $(id) { return document.getElementById(id); }
@@ -136,14 +143,15 @@ async function ask(text) {
   TALK.busy = true;
   setState(TALK.name + ' is thinking…');
   $('talk-said').textContent = '';
-  TALK.history.push({role: 'user', content: text});
+  const turns = TALK.history;                                    // a reply that lands after a forget goes with the old turns
+  turns.push({role: 'user', content: text});
   let reply = '';
   let endedInfo = null;
   try {
     const resp = await fetch('/api/talk/chat/' + encodeURIComponent(TALK.name), {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({message: text, history: TALK.history.slice(-20, -1)}),
+      body: JSON.stringify({message: text, history: turns.slice(-20, -1)}),
     });
     const reader = resp.body.getReader();
     const dec = new TextDecoder();
@@ -173,7 +181,7 @@ async function ask(text) {
     return;
   }
   reply = reply.trim();
-  if (reply) TALK.history.push({role: 'assistant', content: reply});
+  if (reply) turns.push({role: 'assistant', content: reply});
   if (endedInfo) talkEnded(endedInfo.cool_off_seconds);
   if (!reply) {
     TALK.busy = false;

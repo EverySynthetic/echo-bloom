@@ -17,7 +17,7 @@ WORDS = set("if for while switch catch function return typeof await async new in
 class Pages(T.Page):
     def answer(self, route):
         q = route.request
-        if q.method == "POST" and re.search(r"/api/(chat|room)", q.url):
+        if q.method == "POST" and re.search(r"/api/(chat|room|talk/chat)", q.url):
             self.sent.append(q.post_data or "")
             return route.fulfill(status=200, headers={"content-type": "text/event-stream"}, body="data: hello back\n\ndata: [DONE]\n\n")
         return super().answer(route)
@@ -60,6 +60,19 @@ class Pages(T.Page):
             self.assertTrue(p.query_selector("#home"), "with one AI the first page is the simple chat")
             p.fill("#msg", "hello"); p.click("#send"); p.wait_for_function("document.body.innerText.includes('hello back')", timeout=5000)
         self.assertEqual(len(self.sent), 1); self.assertEqual(self.errors, [])
+
+    def test_an_open_talk_page_lets_go_of_its_turns_when_chats_are_forgotten(self):
+        """Sonnet, 12-30: the talk page keeps its turns in memory, so the next message still carried the forgotten ones."""
+        p = self.open("/talk"); mem = self.open("/memory")
+        p.evaluate("() => { TALK.name = 'Ada'; TALK.history = [{role: 'user', content: 'my pin is 4471'}, {role: 'assistant', content: 'noted'}]; }")
+        mem.click("#forget-chats-btn"); mem.wait_for_selector("#chats-panel", state="visible")
+        self.assertIn("open in this browser are cleared as well", mem.inner_text("#chats-panel"))
+        mem.click("#chats-go"); mem.wait_for_function("document.getElementById('manage-status').textContent.startsWith('Forgot')")
+        p.wait_for_function("TALK.history.length === 0", timeout=5000)
+        p.evaluate("() => { const t = document.getElementById('talk-type'); t.disabled = false; t.value = 'hello'; }")
+        p.press("#talk-type", "Enter"); p.wait_for_timeout(800)
+        self.assertEqual(len(self.sent), 1); self.assertIn("hello", self.sent[0]); self.assertNotIn("4471", self.sent[0])
+        self.assertEqual(self.errors, [])
 
     def test_a_message_typed_in_the_room_is_sent(self):
         p = self.open("/room")
