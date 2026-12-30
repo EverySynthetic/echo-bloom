@@ -9,6 +9,19 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 ---
 
+## 1.3.6.8
+
+**Your memories are yours, license or not.** When a trial ended, or a key couldn't be checked, Echo Bloom locked everything, including seeing, exporting and deleting what your AI remembers. Those now always work once you're signed in. The license page links to them.
+
+**New voices.** The voice we installed (Lessac) and one we offered (Ryan) were made from recordings whose terms don't allow commercial use, so they don't belong in a paid product. New installs get Kristin. The picker offers Kristin, John, Cori and Alba. A voice you already have stays where it is. Alba is by the University of Edinburgh, CC BY 4.0; the others were made from public-domain LibriVox readings.
+
+**A failed voice download says so.** It used to say "Done! Voice ready." even when nothing arrived.
+
+**The one-line Windows install starts with every extra off.** Installs made with the PowerShell line, and not the wizard, never recorded the switches, and a missing switch counts as on. That meant your AI could read the files in your home folder in its idle time, and look topics up on a few websites. If you installed that way, look at Settings, Extras, and turn off what you don't want. An update doesn't change your switches.
+
+- **How we checked.** On Linux: a fresh install, and an update from 1.3.6.7 that kept its old voice; in both, the app spoke a sentence and wrote it down again correctly.
+- **Not checked on a real machine:** Windows and Mac. The Windows settings step was run in PowerShell on Linux.
+
 ## 1.3.6.7
 
 **The mic works again on new installs.** Speech-to-text answered "Transcription failed" to every recording on installs that got a newer version of PyAV, a library it depends on. PyAV 19 came out on 2026-09-29, and faster-whisper 1.2.1 can't work with it. The installers now keep PyAV below 19.

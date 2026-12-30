@@ -126,6 +126,16 @@
   </div>
   {% endif %}
 
+  {% if state in ("expired", "denied", "revoked", "unverifiable") %}
+  <div class="license-card">
+    <div class="license-title">YOUR MEMORIES ARE YOURS</div>
+    <div class="license-body">
+      You can still see what your AI remembers, save a copy, or delete it. No key needed.
+    </div>
+    <a href="/memory" class="license-buy-btn">SEE MY MEMORIES</a>
+  </div>
+  {% endif %}
+
   {% if state in ("expired", "denied", "revoked") %}
   <div class="license-card license-leave">
     <div class="license-title">LEAVE THIS MACHINE</div>

@@ -504,7 +504,10 @@ def require_auth(request: Request):
 
 
 def require_auth_only(request: Request):
-    """Auth check without license gate — used for /license routes."""
+    """Auth check without license gate: the /license routes, and seeing, exporting and deleting your own memories.
+
+    Those are the person's, paid or not. Until 1.3.6.8 an ended trial, or a key that couldn't be checked, locked them
+    in with everything else."""
     token = auth.get_session_from_request(request)
     if not auth.validate_session(token):
         if _is_api(request):
@@ -2819,12 +2822,12 @@ def _vault_url() -> str:
 
 
 @app.get("/vault", response_class=HTMLResponse)
-async def vault_page(request: Request, _=Depends(require_auth)):
+async def vault_page(request: Request, _=Depends(require_auth_only)):
     return templates.TemplateResponse(request, "vault.html", {"all_kin": cl.KIN})
 
 
 @app.get("/memory", response_class=HTMLResponse)
-async def memory_page(request: Request, _=Depends(require_auth)):
+async def memory_page(request: Request, _=Depends(require_auth_only)):
     """What it remembers. Same page as /vault, which stays as an alias so no old link breaks."""
     return templates.TemplateResponse(request, "vault.html", {"all_kin": cl.KIN})
 
@@ -2834,7 +2837,7 @@ def _vault_down() -> HTTPException:
 
 
 @app.get("/api/memory/export")
-async def api_memory_export(layer: str = "", format: str = "json", _=Depends(require_auth)):
+async def api_memory_export(layer: str = "", format: str = "json", _=Depends(require_auth_only)):
     """Every memory on this computer as a file you can keep. Same rows the store holds, oldest first."""
     if format not in ("json", "csv"):
         raise HTTPException(400, "format must be json or csv")
@@ -2869,7 +2872,7 @@ async def api_memory_export(layer: str = "", format: str = "json", _=Depends(req
 
 
 @app.delete("/api/memory/{memory_id}")
-async def api_memory_forget_one(memory_id: int, _=Depends(require_auth)):
+async def api_memory_forget_one(memory_id: int, _=Depends(require_auth_only)):
     try:
         async with aiohttp.ClientSession() as session:
             async with session.delete(f"{_vault_url()}/memories/{memory_id}",
@@ -2886,7 +2889,7 @@ async def api_memory_forget_one(memory_id: int, _=Depends(require_auth)):
 
 
 @app.post("/api/memory/forget")
-async def api_memory_forget(request: Request, _=Depends(require_auth)):
+async def api_memory_forget(request: Request, _=Depends(require_auth_only)):
     """Forget a whole layer, or everything. The person must have been shown the count (`expect`) and
     confirmed; the store refuses if the number has changed since."""
     body = await request.json()
@@ -2930,7 +2933,7 @@ async def api_vault(
     exclude_layer: str = "",
     limit:         int = 20,
     offset:        int = 0,
-    _=Depends(require_auth),
+    _=Depends(require_auth_only),
 ):
     vault = _vault_url()
     params = {"limit": min(limit, 50), "offset": max(offset, 0)}
@@ -2962,7 +2965,7 @@ async def api_vault_count(
     author:        str = "",
     search:        str = "",
     exclude_layer: str = "",
-    _=Depends(require_auth),
+    _=Depends(require_auth_only),
 ):
     vault = _vault_url()
     params = {}
@@ -2982,7 +2985,7 @@ async def api_vault_count(
 
 
 @app.get("/api/vault/meta")
-async def api_vault_meta(_=Depends(require_auth)):
+async def api_vault_meta(_=Depends(require_auth_only)):
     vault = _vault_url()
     try:
         async with aiohttp.ClientSession() as session:
@@ -3091,7 +3094,7 @@ def _vault_start_command() -> str:
 
 
 @app.get("/api/vault/status")
-async def api_vault_status(_=Depends(require_auth)):
+async def api_vault_status(_=Depends(require_auth_only)):
     vault  = _vault_url()
     script = _script("vault_server.py")
     info = {
@@ -3110,7 +3113,7 @@ async def api_vault_status(_=Depends(require_auth)):
 
 
 @app.post("/api/vault/start")
-async def api_vault_start(_=Depends(require_auth)):
+async def api_vault_start(_=Depends(require_auth_only)):
     """Start the local vault server ourselves.
 
     Telling a customer to paste a python command into a terminal was never a
@@ -4007,20 +4010,25 @@ async def api_speech_download_voice(request: Request, _=Depends(require_auth)):
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     async def download_stream() -> AsyncGenerator[bytes, None]:
-        for url in entry["files"]:
-            filename = url.rsplit("/", 1)[-1]
-            dest     = dest_dir / filename
-            try:
-                async with aiohttp.ClientSession() as session:
+        # Each file lands beside its place first. Only when all of them are whole do they move in, so a broken download
+        # leaves no half voice behind, and "complete" is only said when it's true.
+        got = []
+        try:
+            async with aiohttp.ClientSession(trust_env=True) as session:
+                for url in entry["files"]:
+                    filename = url.rsplit("/", 1)[-1]
+                    part = dest_dir / (filename + ".part")
+                    got.append((part, dest_dir / filename))
                     async with session.get(
                         url,
-                        timeout=aiohttp.ClientTimeout(total=300),
+                        timeout=aiohttp.ClientTimeout(total=1800, sock_read=60),
                         headers={"User-Agent": "EchoBloom/1.0"},
                         allow_redirects=True,
                     ) as r:
+                        r.raise_for_status()
                         total = int(r.headers.get("content-length", 0))
                         done  = 0
-                        with open(dest, "wb") as fh:
+                        with open(part, "wb") as fh:
                             async for chunk in r.content.iter_chunked(65536):
                                 fh.write(chunk)
                                 done += len(chunk)
@@ -4028,11 +4036,16 @@ async def api_speech_download_voice(request: Request, _=Depends(require_auth)):
                                 evt = {"file": filename, "bytes": done,
                                        "total": total, "pct": pct}
                                 yield f"data: {json.dumps(evt)}\n\n".encode()
-                yield f"data: {json.dumps({'file': filename, 'done': True})}\n\n".encode()
-            except Exception as e:
-                yield f"data: {json.dumps({'file': filename, 'error': str(e)})}\n\n".encode()
-
-        yield f"data: {json.dumps({'status': 'complete', 'voice_id': voice_id})}\n\n".encode()
+                    yield f"data: {json.dumps({'file': filename, 'done': True})}\n\n".encode()
+            for part, dest in got:
+                part.replace(dest)
+            yield f"data: {json.dumps({'status': 'complete', 'voice_id': voice_id})}\n\n".encode()
+        except Exception as e:
+            print(f"voice download failed: {type(e).__name__}: {e}")
+            yield f"data: {json.dumps({'error': 'the voice could not be downloaded, so nothing was added. Try again?'})}\n\n".encode()
+        finally:
+            for part, _dest in got:
+                part.unlink(missing_ok=True)
         yield b"data: [DONE]\n\n"
 
     return StreamingResponse(

@@ -553,7 +553,15 @@ if (-not (Test-Path $configFile)) {
     } | ConvertTo-Json -Depth 5 | ForEach-Object {
         [System.IO.File]::WriteAllText($configFile, $_, (New-Object System.Text.UTF8Encoding($false)))
     }
-    Write-Step "Config: created" 'Green'
+    # First install: every extra off, as the wizard and the Linux installer do. Without this block a missing switch
+    # reads as ON, and the AI would read through the home folder and look things up on the web without being asked.
+    $null = Invoke-EbNative $Python @("$APP_DIR\scripts\extras.py", 'fresh', $configFile)
+    if ((Get-Content $configFile -Raw | ConvertFrom-Json).extras) {
+        Write-Step "Config: created, all extras off" 'Green'
+    } else {
+        Remove-Item $configFile -Force
+        throw 'Could not write the settings with every extra off, so the install stopped here. Run it again.'
+    }
 } else {
     Write-Step "Config: exists, leaving it alone" 'DarkGray'
 }
