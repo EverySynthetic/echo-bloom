@@ -6,7 +6,7 @@ server always reflects whatever commit is actually deployed there — that's
 what customer installs compare their own version against.
 """
 
-VERSION = "1.3.6.9"
+VERSION = "1.3.6.10"
 
 # (version, one-line descriptor) — newest first, shown on /about. Add one
 # line per release. Security-shaped fixes get the generic "security
@@ -14,6 +14,7 @@ VERSION = "1.3.6.9"
 # without handing anyone a working recipe before every install has had a
 # chance to update.
 CHANGELOG = [
+    ("1.3.6.10", "Mac and Linux: an update no longer stops without a word when many changes are waiting"),
     ("1.3.6.9", "other accounts on the same computer can't reach your AI's memories; every AI's name is treated the same"),
     ("1.3.6.8", "typing on an AI's own page sends again; you can forget saved chats; you can always see, save and delete your AI's memories, with or without a license; new voices that are free to use in a paid product; a voice download that fails says so and leaves nothing half done; the one-line Windows install starts with every extra off"),
     ("1.3.6.7", 'the mic hears you again on new installs: a library it depends on changed in late September, and recordings failed with "Transcription failed"'),

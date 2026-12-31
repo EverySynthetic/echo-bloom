@@ -39,7 +39,17 @@ exec > >(tee -a "$INSTALL_LOG") 2>&1
 echo "=== Echo Bloom install $(date) ==="
 
 # Exit trap — record the line number if we bail
-trap 'echo "INSTALL EXIT: line $LINENO, exit $?" >> "$INSTALL_LOG"' EXIT
+_eb_on_exit() {
+    local rc=$1 line=$2
+    echo "INSTALL EXIT: line $line, exit $rc" >> "$INSTALL_LOG"
+    # An update that dies must not look like one that finished.
+    if [[ $rc -ne 0 && "${EB_UPDATING:-}" == 1 ]]; then
+        echo ""
+        echo "  The update stopped before it finished (code $rc). Your AI, its memory and its settings were not touched."
+        echo "  Run the install command from our page once more; it fetches a fresh copy of this script."
+    fi
+}
+trap '_eb_on_exit $? $LINENO' EXIT
 
 # Installer needs an interactive terminal for model selection and password setup.
 if [ ! -t 0 ] && ! $EB_YES && ! $EB_CHECK && ! $EB_WHICH && ! $EB_LOCAL_ONLY; then
@@ -2223,6 +2233,7 @@ update_flow() {
         echo "  Nothing was changed. To see which files:  git -C $APP_DIR status"
         return 0
     fi
+    EB_UPDATING=1
     info "Checking for updates..."
     if ! git -C "$APP_DIR" fetch --quiet 2>/dev/null; then
         warn "Could not reach the update server. Nothing was changed. Check your internet and try again."
@@ -2244,7 +2255,9 @@ update_flow() {
     vnow="$(_eb_app_version "$APP_DIR" HEAD)"; vnew="$(_eb_app_version "$APP_DIR" "$up")"
     echo
     echo "  ${count} change(s) are ready${vnow:+: version $vnow}${vnew:+ to $vnew}:"
-    git -C "$APP_DIR" log --format='    - %s' "HEAD..$up" 2>/dev/null | head -12
+    # Never "| head" here: with more than 12 waiting, head closes the pipe, git dies of it and pipefail ends the whole
+    # update without a word (found on a real install, 2026-12-30: everyone on 1.3.6.7 or older was stuck).
+    git -C "$APP_DIR" log -n 12 --format='    - %s' "HEAD..$up" 2>/dev/null || true
     (( count > 12 )) && echo "    ...and $((count - 12)) more"
     echo
     echo "  Your AI, its memory and its settings are not touched."

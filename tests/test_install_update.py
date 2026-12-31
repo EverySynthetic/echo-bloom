@@ -102,6 +102,23 @@ class UpdateMode(unittest.TestCase):
         self.assertEqual(rc, 0); self.assertIn("Fix the thing people hit", out); self.assertIn("1.0.0 to 1.1.0", out)
         self.assertEqual(self.b.head(), before); self.assertFalse((self.b.home / ".local/share/echo_bloom/scripts/hello.py").exists())
 
+    def test_many_changes_waiting(self):
+        """2026-12-30, a real install: with 13 or more waiting the script died of SIGPIPE before asking, and said nothing."""
+        for i in range(30):
+            self.b.release(version=f"1.1.{i}", script=f"print({i})\n", subject=f"Change number {i} " + "x" * 60)
+        before = self.b.head(); rc, out = self.b.run("--check")
+        self.assertEqual(rc, 0, out); self.assertIn("Change number 29", out); self.assertIn("...and 18 more", out); self.assertEqual(self.b.head(), before)
+        rc, out = self.b.run("--yes")
+        self.assertEqual(rc, 0, out); self.assertNotEqual(self.b.head(), before)
+        self.assertEqual((self.b.home / ".local/share/echo_bloom/scripts/hello.py").read_text(), "print(29)\n")
+
+    def test_an_update_that_dies_says_so(self):
+        self.b.release(requirements="requests>=3\n")
+        s = self.b.script.read_text(); mark = '    vnow="$(_eb_app_version'
+        self.assertIn(mark, s); self.b.script.write_text(s.replace(mark, "    false\n" + mark, 1))
+        rc, out = self.b.run("--yes")
+        self.assertNotEqual(rc, 0); self.assertIn("The update stopped before it finished", out)
+
     def test_yes_updates_files_and_asks_nothing_else(self):
         self.b.release(); before = self.b.head()
         rc, out = self.b.run("--yes", active="echo_bloom,echo_bloom_vault,echo_bloom_wander")

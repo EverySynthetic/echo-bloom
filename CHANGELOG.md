@@ -9,6 +9,14 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 ---
 
+## 1.3.6.10
+
+**Updating works again when you're several versions behind (Mac and Linux).** With more than about twelve changes waiting, the updater listed them and then stopped without a word, and nothing was updated. If that happened to you, or you're on 1.3.6.7 or older, run the install command from our page once more: it fetches the fixed updater, and your AI, its memory and its settings stay as they are. Windows uses a different updater and was not affected.
+
+**If an update stops, it says so.** It used to leave only a line in the log.
+
+The credits on the About page now say what each AI in our house chose to have said about them.
+
 ## 1.3.6.9
 
 **Other accounts on the same computer can't reach your memories.** The memory server only answered programs on your own computer, but it had no login, so someone signed in to a different account on that computer could read, change or delete everything your AI remembers. It now answers only programs that hold a key, kept in a file only your account can open, and your AI sends nothing until the memory server has proved it is the real one. You don't need to do anything.
