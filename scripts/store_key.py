@@ -247,7 +247,6 @@ def headers(url: str, who: str = "") -> dict:
     The one exception is a memory server on ANOTHER computer for which the person has given us no key: used as before."""
     base, word = _base(exact(url)), secrets.token_hex(16)
     here = _here(base)
-    keys = read_keys(here)
     hello, down = {}, None
     try:
         with _open(f"{base}/?word={word}", timeout=3) as r:
@@ -258,6 +257,7 @@ def headers(url: str, who: str = "") -> dict:
         down = e
     except (ValueError, http.client.HTTPException):
         pass
+    keys = read_keys(here)                     # after its answer: on its very first start the server makes the key just before it answers
     hello = hello if isinstance(hello, dict) else {}
     start, proof, at = str(hello.get("start") or ""), str(hello.get("proof") or ""), str(hello.get("at") or "")
     if start and (not here or at == f"{urlparse(base).hostname}:{urlparse(base).port or 80}"):       # the server names the address it was reached at, so one of ours elsewhere vouches for itself only

@@ -630,6 +630,12 @@ async def check_setup():
     # install the Kin sat idle until someone found the START button on the
     # dashboard. Start it here instead, once Kin exist. _start_roundtable()
     # is a no-op if one is already running.
+    # The memory server is the same story: systemd or launchd starts it on Linux and Mac, and on Windows
+    # nothing did, so after a sign-in (or an update, which stops it) the AIs chatted without their memory
+    # until someone opened the Memory page and pressed START (found on a real Windows, 2026-12-30).
+    if _ON_WINDOWS and _vault_is_local(_vault_url()):
+        app.state.vault_autostart = asyncio.create_task(_vault_autostart())
+
     import extras as _ex_gate
     if os.name == "nt" and cl.KIN and auth.is_configured() and _ex_gate.is_on(_load_kin_cfg(), "wander"):
         def _autostart():
@@ -3383,8 +3389,26 @@ async def api_vault_status(_=Depends(require_auth_only)):
         return {"online": False, "refused": None, **info}
 
 
+_ON_WINDOWS = os.name == "nt"
+
+
+async def _vault_autostart():
+    """Never raises: a memory server that will not start must not stop the app."""
+    try:
+        res = await _start_vault()
+        print(f"[startup] memory server: {res}")
+        if not res.get("started"):
+            log.error("the memory server did not start by itself: %s", res.get("error"))
+    except Exception:
+        log.exception("the memory server did not start by itself")
+
+
 @app.post("/api/vault/start")
 async def api_vault_start(_=Depends(require_auth_only)):
+    return await _start_vault()
+
+
+async def _start_vault() -> dict:
     """Start the local vault server ourselves.
 
     Telling a customer to paste a python command into a terminal was never a
@@ -3419,9 +3443,10 @@ async def api_vault_start(_=Depends(require_auth_only)):
         logfile = _LOGS_DIR / "vault.log"
         with open(logfile, "a") as lf:
             proc = subprocess.Popen(
-                [sys.executable, "-u", str(script), "--port", "8765"],
+                [sys.executable, "-u", str(script), "--port", str(urlparse(vault).port or 8765)],
                 stdout=lf, stderr=lf, env=_utf8_env(),
                 start_new_session=(os.name != "nt"),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),     # Windows only: no black window at sign-in
             )
     except Exception:
         log.exception("could not start the vault server")
