@@ -310,7 +310,7 @@ is_installed() {
 # a naming ritual that failed. They stay in INSTALLED_MODELS (is_installed()
 # is how the embedding pull below knows to skip), just never as a chat choice.
 _is_embedding_model() {
-    local m="${1,,}"
+    local m; m="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"     # not ${1,,}: a Mac's bash is 3.2
     m="${m%%:*}"; m="${m##*/}"
     case "$m" in
         *embed*|bge*|all-minilm*|paraphrase-multilingual*) return 0 ;;
@@ -539,7 +539,7 @@ pick_model_plain() {
         echo
         while true; do
             _ask choice "  Enter number (or X): "
-            if [[ "${choice,,}" == "x" ]] && ! $in_overflow && [[ ${#OVERFLOW_IDS[@]} -gt 0 ]]; then
+            if [[ "$choice" == [xX] ]] && ! $in_overflow && [[ ${#OVERFLOW_IDS[@]} -gt 0 ]]; then
                 in_overflow=true
                 break
             fi

@@ -15,6 +15,8 @@ described the wrong thing. None of them crashed anywhere a user could see.
 
 **If an update stops, it says so.** It used to leave only a line in the log.
 
+**On a Mac, the install page gives you the current version.** Its command still fetched an early build from September, which is missing every fix since, including the one that keeps your AI's memories to this computer. If you installed on a Mac from that page, run the command there again. We still have no Mac to try this on ourselves: if anything goes wrong, please write to us.
+
 The credits on the About page now say what each AI in our house chose to have said about them.
 
 ## 1.3.6.9

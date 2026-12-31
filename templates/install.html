@@ -228,7 +228,7 @@
             COPY INSTALL COMMAND
           </button>
           <div class="install-cmd-wrap">
-            <code class="install-cmd" id="mac-cmd">git clone -b macos-install-and-presence https://github.com/EverySynthetic/echo-bloom.git &amp;&amp; cd echo-bloom &amp;&amp; bash install.sh</code>
+            <code class="install-cmd" id="mac-cmd">bash &lt;(curl -fsSL https://everysynthetic.org/install.sh)</code>
           </div>
           <div class="install-card-note install-card-note-tight install-card-dim">
             Early access build -- launchd services instead of systemd, sysctl-based
